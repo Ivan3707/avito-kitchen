@@ -275,16 +275,57 @@ Invoke-WebRequest -Uri http://127.0.0.1:8000/api/v1/auth/login -Method Post -Con
 ```
 
 Ответ содержит access JWT; непрозрачный refresh token выдаётся только через
-`HttpOnly` cookie. Сессия истекает через абсолютные 14 дней и не продлевается
-cookie. В локальном HTTP-стенде Compose установлено `AUTH_COOKIE_SECURE=false`;
-по умолчанию требуется `Secure=true` и HTTPS. Refresh и logout endpoints пока
-отсутствуют. Ограничение частоты Login хранится в памяти процесса и не
-распределяется между экземплярами приложения.
+`HttpOnly` cookie. Сессия истекает через абсолютные 14 дней после Login;
+последующие refresh-запросы не продлевают этот срок. В локальном HTTP-стенде
+Compose установлено `AUTH_COOKIE_SECURE=false`; по умолчанию требуется
+`Secure=true` и HTTPS.
+
+### Refresh и завершение сессий
+
+Все операции используют `POST`, доверенный `Origin: http://127.0.0.1:8000` и
+cookie `refresh_token` (`HttpOnly`, `SameSite=Strict`, `Path=/api/v1/auth`,
+без Domain). Access JWT и JSON-тело для этих операций не нужны. При успешном
+refresh старый токен помечается использованным, новый выдаётся только через
+`Set-Cookie`, а JSON-ответ содержит `access_token`, `token_type: Bearer` и
+`expires_in: 900`. Повторное предъявление использованного токена отзывает
+связанную сессию и возвращает одинаковый `401 Invalid refresh token`.
+
+`POST /api/v1/auth/logout` идемпотентен: возвращает `204` без тела даже при
+отсутствующем или неизвестном cookie и удаляет cookie.
+`POST /api/v1/auth/logout-all` требует действительный неиспользованный refresh
+token активной сессии; отзывает все активные сессии только своего пользователя,
+возвращает `204` и удаляет cookie. При `401` от refresh и logout-all cookie
+также удаляется. При `403`, `429` и `500` cookie не изменяется. Ответы Login,
+Refresh, Logout и Logout All имеют `Cache-Control: no-store`.
+
+Для запросов PowerShell сохраняйте cookie в `WebSession`:
+
+```powershell
+$origin = @{ Origin = "http://127.0.0.1:8000" }
+$body = @{ email = "customer@example.com"; password = "example-password" } | ConvertTo-Json
+Invoke-WebRequest -Uri http://127.0.0.1:8000/api/v1/auth/login -Method Post -ContentType "application/json" -Headers $origin -Body $body -SessionVariable authSession
+Invoke-WebRequest -Uri http://127.0.0.1:8000/api/v1/auth/refresh -Method Post -Headers $origin -WebSession $authSession
+Invoke-WebRequest -Uri http://127.0.0.1:8000/api/v1/auth/logout -Method Post -Headers $origin -WebSession $authSession
+```
+
+Для выхода со всех устройств используйте `/api/v1/auth/logout-all` вместо
+`/logout`, пока текущий refresh token действителен. При одновременных refresh
+запросах с одним токеном один запрос может получить новую пару, а второй
+вызовет отзыв сессии как повторное использование. Будущий frontend должен
+координировать refresh через Single Flight, включая вкладки браузера.
+Уже выданный access JWT остаётся криптографически действительным до своего
+`exp` после logout, logout-all, replay или истечения сессии; отзыв прекращает
+только дальнейший refresh. Access JWT, выпущенный непосредственно перед
+истечением сессии, может пережить её в пределах своего 15-минутного TTL.
+
+IP-лимиты refresh, logout и logout-all по умолчанию равны 30, 30 и 10 запросам
+за 60 секунд соответственно. Они действуют в памяти одного процесса и могут
+временно ограничивать даже logout; ответ `429` содержит `Retry-After`.
 
 | Компонент | Адрес по умолчанию |
 |---|---|
-| Kitchen API | http://localhost:8000 |
-| Kitchen Swagger UI | http://localhost:8000/docs |
+| Kitchen API | http://127.0.0.1:8000 |
+| Kitchen Swagger UI | http://127.0.0.1:8000/docs |
 | Demo Restaurant | http://localhost:8001 |
 | Restaurant Swagger UI | http://localhost:8001/docs |
 | Kitchen PostgreSQL | `127.0.0.1:5432` |

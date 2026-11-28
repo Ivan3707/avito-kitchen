@@ -37,6 +37,10 @@ class LoginResponse(BaseModel):
     expires_in: Literal[900]
 
 
+class RefreshResponse(LoginResponse):
+    pass
+
+
 class VerifyEmailRequest(StrictRequest):
     token: str = Field(
         min_length=32, max_length=128, pattern=r"^[A-Za-z0-9_-]+$"

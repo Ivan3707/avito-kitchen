@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     AUTH_VERIFY_RATE_LIMIT: int = Field(default=20, gt=0)
     AUTH_LOGIN_IP_RATE_LIMIT: int = Field(default=10, gt=0)
     AUTH_LOGIN_EMAIL_RATE_LIMIT: int = Field(default=5, gt=0)
+    AUTH_REFRESH_IP_RATE_LIMIT: int = Field(default=30, gt=0)
+    AUTH_LOGOUT_IP_RATE_LIMIT: int = Field(default=30, gt=0)
+    AUTH_LOGOUT_ALL_IP_RATE_LIMIT: int = Field(default=10, gt=0)
     AUTH_COOKIE_SECURE: bool = True
     AUTH_TRUSTED_ORIGINS: list[str] = ["http://127.0.0.1:8000"]
 

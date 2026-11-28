@@ -10,9 +10,11 @@ from app.core.errors import (
 )
 from app.core.lifespan import lifespan
 from app.infrastructure.database import models  # noqa: F401
+from app.modules.auth.cookies import clear_refresh_cookie
 from app.modules.auth.errors import (
     AuthTechnicalError,
     InvalidCredentialsError,
+    InvalidRefreshTokenError,
     InvalidVerificationError,
 )
 from app.modules.auth.router import router as auth_router
@@ -37,9 +39,14 @@ app.include_router(auth_router)
 
 
 @app.middleware("http")
-async def prevent_login_caching(request: Request, call_next):
+async def prevent_auth_session_caching(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path == "/api/v1/auth/login":
+    if request.url.path in {
+        "/api/v1/auth/login",
+        "/api/v1/auth/refresh",
+        "/api/v1/auth/logout",
+        "/api/v1/auth/logout-all",
+    }:
         response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -115,6 +122,18 @@ async def handle_auth_technical_error(
         status_code=500,
         content={"detail": "Internal server error"},
     )
+
+
+@app.exception_handler(InvalidRefreshTokenError)
+async def handle_invalid_refresh_token(
+    request: Request, exc: InvalidRefreshTokenError
+) -> JSONResponse:
+    response = JSONResponse(
+        status_code=401, content={"detail": "Invalid refresh token"}
+    )
+    if request.url.path in {"/api/v1/auth/refresh", "/api/v1/auth/logout-all"}:
+        clear_refresh_cookie(response)
+    return response
 
 
 @app.exception_handler(RateLimitExceeded)

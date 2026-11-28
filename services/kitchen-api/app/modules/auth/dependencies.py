@@ -63,3 +63,21 @@ async def limit_login_email(request: Request, normalized_email: str) -> None:
     )
     if retry_after is not None:
         raise RateLimitExceeded(retry_after)
+
+
+async def limit_refresh_ip(request: Request) -> None:
+    await _enforce_rate_limit(
+        request, "auth-refresh-ip", settings.AUTH_REFRESH_IP_RATE_LIMIT
+    )
+
+
+async def limit_logout_ip(request: Request) -> None:
+    await _enforce_rate_limit(
+        request, "auth-logout-ip", settings.AUTH_LOGOUT_IP_RATE_LIMIT
+    )
+
+
+async def limit_logout_all_ip(request: Request) -> None:
+    await _enforce_rate_limit(
+        request, "auth-logout-all-ip", settings.AUTH_LOGOUT_ALL_IP_RATE_LIMIT
+    )

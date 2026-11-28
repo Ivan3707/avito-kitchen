@@ -15,6 +15,7 @@ from app.infrastructure.unit_of_work import UnitOfWork
 from app.modules.auth.jwt import JwtTokenService
 from app.modules.auth.login import LoginService
 from app.modules.auth.registration import RegistrationService
+from app.modules.auth.sessions import SessionService
 from app.modules.cart.service import CartService
 from app.modules.catalog.service import CatalogService
 from app.modules.catalog.sync.service import SyncService
@@ -71,6 +72,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             )
             app.state.login_service = LoginService(
                 uow_factory, app.state.jwt_token_service, dummy_password_hash
+            )
+            app.state.session_service = SessionService(
+                uow_factory, app.state.jwt_token_service
             )
             yield
     finally:

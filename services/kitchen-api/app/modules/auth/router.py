@@ -1,5 +1,3 @@
-from datetime import datetime, timezone
-
 from fastapi import (
     APIRouter,
     Depends,
@@ -11,14 +9,21 @@ from fastapi import (
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
-from app.core.config import settings
-from app.core.dependencies import get_login_service, get_registration_service
+from app.core.dependencies import (
+    get_login_service,
+    get_registration_service,
+    get_session_service,
+)
+from app.modules.auth.cookies import clear_refresh_cookie, set_refresh_cookie
 from app.modules.auth.dependencies import (
     _limit_registration,
     _limit_resend,
     _limit_verification,
     limit_login_email,
     limit_login_ip,
+    limit_logout_all_ip,
+    limit_logout_ip,
+    limit_refresh_ip,
     require_trusted_origin,
 )
 from app.modules.auth.login import LoginService
@@ -27,10 +32,12 @@ from app.modules.auth.schemas import (
     LoginRequest,
     LoginResponse,
     MessageResponse,
+    RefreshResponse,
     RegistrationRequest,
     ResendVerificationRequest,
     VerifyEmailRequest,
 )
+from app.modules.auth.sessions import SessionService
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
@@ -96,26 +103,79 @@ async def login(
         ) from None
     await limit_login_email(request, str(body.email))
     result = await service.login(str(body.email), body.password)
-    max_age = max(
-        0,
-        int(
-            (
-                result.session_expires_at - datetime.now(timezone.utc)
-            ).total_seconds()
-        ),
-    )
-    response.set_cookie(
-        key="refresh_token",
-        value=result.refresh_token,
-        httponly=True,
-        secure=settings.AUTH_COOKIE_SECURE,
-        samesite="strict",
-        path="/api/v1/auth",
-        max_age=max_age,
+    set_refresh_cookie(
+        response, result.refresh_token, result.session_expires_at
     )
     return LoginResponse(
         access_token=result.access_token, token_type="Bearer", expires_in=900
     )
+
+
+@router.post(
+    "/refresh",
+    response_model=RefreshResponse,
+    responses={
+        401: {"description": "Invalid refresh token"},
+        403: {"description": "Untrusted origin"},
+        429: {"description": "Rate limited"},
+        500: {"description": "Technical failure"},
+    },
+)
+async def refresh(
+    request: Request,
+    response: Response,
+    service: SessionService = Depends(get_session_service),
+) -> RefreshResponse:
+    require_trusted_origin(request)
+    await limit_refresh_ip(request)
+    result = await service.refresh(request.cookies.get("refresh_token"))
+    set_refresh_cookie(
+        response, result.refresh_token, result.session_expires_at
+    )
+    return RefreshResponse(
+        access_token=result.access_token, token_type="Bearer", expires_in=900
+    )
+
+
+@router.post(
+    "/logout",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        403: {"description": "Untrusted origin"},
+        429: {"description": "Rate limited"},
+        500: {"description": "Technical failure"},
+    },
+)
+async def logout(
+    request: Request,
+    response: Response,
+    service: SessionService = Depends(get_session_service),
+) -> None:
+    require_trusted_origin(request)
+    await limit_logout_ip(request)
+    await service.logout(request.cookies.get("refresh_token"))
+    clear_refresh_cookie(response)
+
+
+@router.post(
+    "/logout-all",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        401: {"description": "Invalid refresh token"},
+        403: {"description": "Untrusted origin"},
+        429: {"description": "Rate limited"},
+        500: {"description": "Technical failure"},
+    },
+)
+async def logout_all(
+    request: Request,
+    response: Response,
+    service: SessionService = Depends(get_session_service),
+) -> None:
+    require_trusted_origin(request)
+    await limit_logout_all_ip(request)
+    await service.logout_all(request.cookies.get("refresh_token"))
+    clear_refresh_cookie(response)
 
 
 @router.post(

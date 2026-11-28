@@ -3,6 +3,7 @@ from fastapi import Request
 from app.modules.auth.jwt import JwtTokenService
 from app.modules.auth.login import LoginService
 from app.modules.auth.registration import RegistrationService
+from app.modules.auth.sessions import SessionService
 from app.modules.cart.service import CartService
 from app.modules.catalog.service import CatalogService
 from app.modules.catalog.sync.service import SyncService
@@ -40,3 +41,7 @@ def get_jwt_token_service(request: Request) -> JwtTokenService:
 
 def get_login_service(request: Request) -> LoginService:
     return request.app.state.login_service
+
+
+def get_session_service(request: Request) -> SessionService:
+    return request.app.state.session_service

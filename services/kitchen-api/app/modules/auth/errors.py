@@ -27,3 +27,7 @@ class TokenIssuanceError(Exception):
 
 class InvalidCredentialsError(ServiceError):
     pass
+
+
+class InvalidRefreshTokenError(ServiceError):
+    pass

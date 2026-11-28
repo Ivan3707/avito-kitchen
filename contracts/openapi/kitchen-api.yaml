@@ -81,6 +81,81 @@ paths:
         "500":
           description: Technical failure.
 
+  /api/v1/auth/refresh:
+    post:
+      tags: [auth]
+      summary: Rotate the refresh token for the current session
+      description: The refresh cookie is the only credential. Requires an exact trusted Origin. Successful rotation keeps the original absolute 14-day session expiry. Reuse of an old token revokes its session. Concurrent refresh calls must be coordinated by clients with Single Flight. A previously issued access JWT may remain valid until its own exp after session revocation. All responses use Cache-Control=no-store.
+      security:
+        - RefreshCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AuthOrigin"
+      responses:
+        "200":
+          description: New access JWT and rotated refresh cookie.
+          headers:
+            Cache-Control: {schema: {type: string, const: no-store}}
+            Set-Cookie: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RefreshResponse"}
+        "401":
+          description: Invalid refresh token; refresh cookie is cleared.
+          headers:
+            Set-Cookie: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InvalidRefreshTokenResponse"}
+        "403": {description: Untrusted Origin.}
+        "429": {description: Rate limited; Retry-After header is present.}
+        "500": {description: Technical failure.}
+
+  /api/v1/auth/logout:
+    post:
+      tags: [auth]
+      summary: Revoke the current session
+      description: Idempotent. Uses only the refresh cookie and an exact trusted Origin. Missing or invalid cookies still produce 204. Previously issued access JWTs may remain valid until exp. All responses use Cache-Control=no-store.
+      security:
+        - RefreshCookie: []
+        - {}
+      parameters:
+        - $ref: "#/components/parameters/AuthOrigin"
+      responses:
+        "204":
+          description: Session revoked if found; refresh cookie cleared. No response body.
+          headers:
+            Cache-Control: {schema: {type: string, const: no-store}}
+            Set-Cookie: {schema: {type: string}}
+        "403": {description: Untrusted Origin.}
+        "429": {description: Rate limited; Retry-After header is present.}
+        "500": {description: Technical failure.}
+
+  /api/v1/auth/logout-all:
+    post:
+      tags: [auth]
+      summary: Revoke all active sessions of the current user
+      description: Requires a current unused refresh cookie for an active verified user and an exact trusted Origin. A used token revokes only its own session and returns 401. Previously issued access JWTs may remain valid until exp. All responses use Cache-Control=no-store.
+      security:
+        - RefreshCookie: []
+      parameters:
+        - $ref: "#/components/parameters/AuthOrigin"
+      responses:
+        "204":
+          description: Active sessions revoked; refresh cookie cleared. No response body.
+          headers:
+            Cache-Control: {schema: {type: string, const: no-store}}
+            Set-Cookie: {schema: {type: string}}
+        "401":
+          description: Invalid refresh token; refresh cookie is cleared.
+          headers:
+            Set-Cookie: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InvalidRefreshTokenResponse"}
+        "403": {description: Untrusted Origin.}
+        "429": {description: Rate limited; Retry-After header is present.}
+        "500": {description: Technical failure.}
+
   # ============================================================
   # CLIENT API — CATALOG
   # ============================================================
@@ -476,12 +551,24 @@ paths:
 # ==============================================================
 
 components:
+  securitySchemes:
+    RefreshCookie:
+      type: apiKey
+      in: cookie
+      name: refresh_token
+
 
   # ============================================================
   # PARAMETERS
   # ============================================================
 
   parameters:
+    AuthOrigin:
+      name: Origin
+      in: header
+      required: true
+      schema: {type: string, example: http://127.0.0.1:8000}
+
 
     BranchId:
       name: branch_id
@@ -551,6 +638,20 @@ components:
         access_token: {type: string}
         token_type: {type: string, const: Bearer}
         expires_in: {type: integer, const: 900}
+
+    RefreshResponse:
+      type: object
+      required: [access_token, token_type, expires_in]
+      properties:
+        access_token: {type: string}
+        token_type: {type: string, const: Bearer}
+        expires_in: {type: integer, const: 900}
+
+    InvalidRefreshTokenResponse:
+      type: object
+      required: [detail]
+      properties:
+        detail: {type: string, const: Invalid refresh token}
 
     ErrorResponse:
       type: object
