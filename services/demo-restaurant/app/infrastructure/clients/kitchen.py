@@ -1,14 +1,11 @@
-from typing import Any
-
 import httpx
+from pydantic import ValidationError
 
-
-class KitchenTimeoutError(Exception):
-    pass
-
-
-class KitchenCommunicationError(Exception):
-    pass
+from app.modules.catalog.sync.errors import (
+    KitchenCommunicationError,
+    KitchenTimeoutError,
+)
+from app.modules.catalog.sync.schemas import SyncPayload, SyncResponse
 
 
 class KitchenClient:
@@ -18,12 +15,12 @@ class KitchenClient:
 
     async def sync_catalog(
         self,
-        payload: dict[str, Any],
-    ) -> dict[str, Any]:
+        payload: SyncPayload,
+    ) -> SyncResponse:
         try:
             response = await self.client.post(
                 f"{self.base_url}/integration/v1/sync",
-                json=payload,
+                json=payload.model_dump(mode="json"),
                 timeout=5.0,
             )
         except (httpx.TimeoutException, httpx.ConnectError) as exc:
@@ -36,4 +33,7 @@ class KitchenClient:
             raise KitchenCommunicationError from exc
         if not isinstance(result, dict):
             raise KitchenCommunicationError("Kitchen returned a non-object")
-        return result
+        try:
+            return SyncResponse.model_validate(result)
+        except ValidationError as exc:
+            raise KitchenCommunicationError from exc

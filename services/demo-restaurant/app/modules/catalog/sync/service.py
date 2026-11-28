@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from app.core.config import settings
 from app.infrastructure.unit_of_work import UnitOfWork
+from app.modules.catalog.sync.ports import KitchenSyncGateway
 from app.modules.catalog.sync.schemas import (
     BranchAvailabilitySync,
     BranchSync,
@@ -16,16 +17,13 @@ from app.modules.catalog.sync.schemas import (
 
 
 class CatalogSyncService:
-    def __init__(self, session_factory, kitchen_client):
+    def __init__(self, session_factory, kitchen_client: KitchenSyncGateway):
         self.session_factory = session_factory
         self.kitchen_client = kitchen_client
 
     async def sync(self) -> SyncResponse:
         payload = await self.build_sync_payload()
-        response = await self.kitchen_client.sync_catalog(
-            payload.model_dump(mode="json")
-        )
-        return SyncResponse.model_validate(response)
+        return await self.kitchen_client.sync_catalog(payload)
 
     async def build_sync_payload(self) -> SyncPayload:
         async with UnitOfWork(

@@ -2,11 +2,11 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.core.lifespan import lifespan
-from app.infrastructure.clients.kitchen import (
+from app.infrastructure.database import models  # noqa: F401
+from app.modules.catalog.sync.errors import (
     KitchenCommunicationError,
     KitchenTimeoutError,
 )
-from app.infrastructure.database import models  # noqa: F401
 from app.modules.catalog.sync.router import router as catalog_sync_router
 from app.modules.orders.router import router as orders_router
 

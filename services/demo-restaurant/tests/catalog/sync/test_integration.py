@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from app.modules.catalog.sync.schemas import SyncPayload
+from app.modules.catalog.sync.schemas import SyncPayload, SyncResponse
 from app.modules.catalog.sync.service import CatalogSyncService
 
 pytestmark = pytest.mark.contract
@@ -14,12 +14,9 @@ class FakeKitchenClient:
     def __init__(self):
         self.payload = None
 
-    async def sync_catalog(self, payload):
+    async def sync_catalog(self, payload: SyncPayload) -> SyncResponse:
         self.payload = payload
-        return {
-            "status": "updated",
-            "snapshot_id": payload["snapshot_id"],
-        }
+        return SyncResponse(status="updated", snapshot_id=payload.snapshot_id)
 
 
 @pytest.mark.asyncio
@@ -62,12 +59,12 @@ async def test_sync_sends_current_contract(monkeypatch) -> None:
     monkeypatch.setattr(service, "build_sync_payload", build_payload)
     response = await service.sync()
     assert response.status == "updated"
-    assert client.payload["schema_version"] == 3
-    assert client.payload["catalog_revision"] == 7
-    assert len(client.payload["branches"]) == 1
-    assert all(
-        "branch_version" not in branch for branch in client.payload["branches"]
-    )
+    assert client.payload is payload
+    sent = client.payload.model_dump(mode="json")
+    assert sent["schema_version"] == 3
+    assert sent["catalog_revision"] == 7
+    assert len(sent["branches"]) == 1
+    assert all("branch_version" not in branch for branch in sent["branches"])
 
 
 @pytest.mark.parametrize("schema_version", [1, 2])
