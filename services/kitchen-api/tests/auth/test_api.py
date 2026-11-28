@@ -8,6 +8,11 @@ from app.main import app
 pytestmark = pytest.mark.contract
 
 
+@pytest.fixture(autouse=True)
+def _configure_keys(configured_jwt_keys):
+    pass
+
+
 class FakeRegistrationService:
     def __init__(self):
         self.calls = []

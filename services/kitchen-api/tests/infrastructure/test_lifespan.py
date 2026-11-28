@@ -5,17 +5,22 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core import lifespan as lifespan_module
+from app.core.config import settings
 from app.main import app
+from app.modules.auth.errors import JwtKeyConfigurationError
 
 pytestmark = pytest.mark.unit
 
 
-def test_lifespan_reuses_and_closes_http_client(monkeypatch):
+def test_lifespan_reuses_and_closes_http_client(
+    monkeypatch, configured_jwt_keys
+):
     dispose = AsyncMock()
     monkeypatch.setattr(
         lifespan_module, "engine", SimpleNamespace(dispose=dispose)
     )
     with TestClient(app):
+        assert app.state.jwt_token_service is not None
         client = app.state.order_service.restaurant_client.client
         assert not client.is_closed
         assert (
@@ -26,3 +31,12 @@ def test_lifespan_reuses_and_closes_http_client(monkeypatch):
         )
     assert client.is_closed
     dispose.assert_awaited_once()
+
+
+def test_lifespan_fails_closed_without_keys(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        settings, "JWT_PRIVATE_KEY_PATH", str(tmp_path / "missing.pem")
+    )
+    with pytest.raises(JwtKeyConfigurationError):
+        with TestClient(app):
+            pass

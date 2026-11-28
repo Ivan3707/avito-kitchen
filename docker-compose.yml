@@ -29,6 +29,11 @@ services:
       SMTP_USE_TLS: "false"
       SMTP_START_TLS: "false"
       EMAIL_VERIFICATION_BASE_URL: http://127.0.0.1:8000/docs
+      JWT_PRIVATE_KEY_PATH: /run/secrets/jwt_private
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public
+    secrets:
+      - jwt_private
+      - jwt_public
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -88,3 +93,9 @@ services:
 volumes:
   postgres_data:
   restaurant_postgres_data:
+
+secrets:
+  jwt_private:
+    file: ./secrets/jwt_private.pem
+  jwt_public:
+    file: ./secrets/jwt_public.pem

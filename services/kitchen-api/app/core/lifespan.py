@@ -10,6 +10,7 @@ from app.infrastructure.clients.email import EmailClient
 from app.infrastructure.clients.restaurant import RestaurantClient
 from app.infrastructure.database.session import async_session_maker, engine
 from app.infrastructure.unit_of_work import UnitOfWork
+from app.modules.auth.jwt import JwtTokenService
 from app.modules.auth.registration import RegistrationService
 from app.modules.cart.service import CartService
 from app.modules.catalog.service import CatalogService
@@ -22,6 +23,12 @@ from app.modules.users.service import UserService
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
+        app.state.jwt_token_service = JwtTokenService.from_pem_files(
+            settings.JWT_PRIVATE_KEY_PATH,
+            settings.JWT_PUBLIC_KEY_PATH,
+            issuer=settings.JWT_ISSUER,
+            key_id=settings.JWT_KEY_ID,
+        )
         async with httpx.AsyncClient() as http_client:
 
             def uow_factory() -> UnitOfWork:

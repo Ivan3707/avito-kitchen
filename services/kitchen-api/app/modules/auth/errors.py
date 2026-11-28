@@ -11,3 +11,15 @@ class AuthTechnicalError(ServiceError):
 
 class EmailDeliveryError(Exception):
     pass
+
+
+class InvalidAccessTokenError(Exception):
+    pass
+
+
+class JwtKeyConfigurationError(Exception):
+    pass
+
+
+class TokenIssuanceError(Exception):
+    pass

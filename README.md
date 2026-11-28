@@ -218,6 +218,24 @@ avito-kitchen/
 
 ### Docker Compose
 
+Перед первым запуском Kitchen API создайте локальную пару RSA-ключей. В
+PowerShell выполните из корня репозитория:
+
+```powershell
+Set-Location services/kitchen-api
+uv sync
+uv run python scripts/generate_jwt_keys.py
+Set-Location ../..
+```
+
+Скрипт создаёт RSA 2048 PEM PKCS#8 и публичный SubjectPublicKeyInfo в
+`secrets/jwt_private.pem` и `secrets/jwt_public.pem`. Если любой файл уже
+существует, скрипт завершится без перезаписи. Файлы исключены из Git и Docker
+build context. Docker Compose подключает их только к Kitchen API как secrets;
+приложение проверяет пару при запуске и завершает запуск при ошибке. Для
+запуска Kitchen API вне Compose пути можно задать через
+`JWT_PRIVATE_KEY_PATH` и `JWT_PUBLIC_KEY_PATH`.
+
 Необходимы Docker и Docker Compose. Из корня репозитория:
 
 ```bash

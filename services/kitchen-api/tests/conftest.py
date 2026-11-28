@@ -1,6 +1,9 @@
 from collections.abc import AsyncIterator
 
+import pytest
 import pytest_asyncio
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import (
@@ -11,9 +14,41 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import NullPool
 
+from app.core.config import settings
 from app.infrastructure.database import models  # noqa: F401
 from app.infrastructure.database.base import Base
 from app.infrastructure.unit_of_work import UnitOfWork
+
+
+@pytest.fixture(scope="session")
+def jwt_key_files(tmp_path_factory):
+    directory = tmp_path_factory.mktemp("jwt_keys")
+    private_key = rsa.generate_private_key(
+        public_exponent=65537, key_size=2048
+    )
+    private_path = directory / "private.pem"
+    public_path = directory / "public.pem"
+    private_path.write_bytes(
+        private_key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    public_path.write_bytes(
+        private_key.public_key().public_bytes(
+            serialization.Encoding.PEM,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+    )
+    return private_path, public_path
+
+
+@pytest.fixture
+def configured_jwt_keys(monkeypatch, jwt_key_files):
+    private_path, public_path = jwt_key_files
+    monkeypatch.setattr(settings, "JWT_PRIVATE_KEY_PATH", str(private_path))
+    monkeypatch.setattr(settings, "JWT_PUBLIC_KEY_PATH", str(public_path))
 
 
 class TestSettings(BaseSettings):
