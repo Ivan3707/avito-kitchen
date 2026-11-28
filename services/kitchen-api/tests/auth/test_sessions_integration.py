@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.infrastructure.unit_of_work import UnitOfWork
 from app.modules.auth import login as login_module
@@ -14,12 +14,13 @@ from app.modules.auth.errors import (
     TokenIssuanceError,
 )
 from app.modules.auth.jwt import JwtTokenService
-from app.modules.auth.login import LoginService
+from app.modules.auth.login import LoginResult, LoginService
 from app.modules.auth.models.refresh_token import RefreshToken
 from app.modules.auth.models.user_session import UserSession
 from app.modules.auth.refresh_tokens import hash_refresh_token
 from app.modules.auth.sessions import SessionService, TokenPairResult
 from app.modules.users.models.user import User
+from app.modules.users.repositories.user import UserRepository
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
@@ -110,6 +111,62 @@ async def together(*calls):
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
+async def ordered_by_user_lock(factory, monkeypatch, first, second):
+    """Prove the second transaction waits for the first User row lock."""
+    original = UserRepository.get_by_id_for_update
+    first_locked = asyncio.Event()
+    second_attempting = asyncio.Event()
+    release_first = asyncio.Event()
+    pids = {}
+    first_task = None
+    second_task = None
+
+    async def tracked_lock(self, user_id):
+        task = asyncio.current_task()
+        pid = await self.session.scalar(text("SELECT pg_backend_pid()"))
+        if task is first_task:
+            user = await original(self, user_id)
+            pids["first"] = pid
+            first_locked.set()
+            await asyncio.wait_for(release_first.wait(), timeout=20)
+            return user
+        if task is second_task:
+            pids["second"] = pid
+            second_attempting.set()
+        return await original(self, user_id)
+
+    monkeypatch.setattr(UserRepository, "get_by_id_for_update", tracked_lock)
+    tasks = []
+    try:
+        first_task = asyncio.create_task(first())
+        tasks.append(first_task)
+        await asyncio.wait_for(first_locked.wait(), timeout=10)
+        second_task = asyncio.create_task(second())
+        tasks.append(second_task)
+        await asyncio.wait_for(second_attempting.wait(), timeout=10)
+        async with asyncio.timeout(10):
+            while True:
+                async with UnitOfWork(factory) as observer:
+                    blockers = await observer.session.scalar(
+                        text("SELECT pg_blocking_pids(:pid)"),
+                        {"pid": pids["second"]},
+                    )
+                if pids["first"] in blockers:
+                    break
+                await asyncio.sleep(0.05)
+        assert not first_task.done() and not second_task.done()
+        release_first.set()
+        return await asyncio.wait_for(
+            asyncio.gather(*tasks, return_exceptions=True), timeout=15
+        )
+    finally:
+        release_first.set()
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 async def test_login_rotation_chain_history_and_absolute_expiry(
     test_session_factory, jwt_key_files, monkeypatch
 ):
@@ -186,25 +243,29 @@ async def test_replay_revokes_only_own_session_and_old_jwt_stays_valid(
 
 
 async def test_concurrent_refresh_same_token_detects_replay(
-    test_session_factory, jwt_key_files
+    test_session_factory, jwt_key_files, monkeypatch
 ):
     user_id, _ = await create_user(test_session_factory)
     session_id, raw = await seed_session(test_session_factory, user_id)
     _, service, _ = make_services(test_session_factory, jwt_key_files)
-    results = await together(
-        lambda: service.refresh(raw), lambda: service.refresh(raw)
+    results = await ordered_by_user_lock(
+        test_session_factory,
+        monkeypatch,
+        lambda: service.refresh(raw),
+        lambda: service.refresh(raw),
     )
-    assert sum(isinstance(result, TokenPairResult) for result in results) == 1
-    assert (
-        sum(isinstance(result, InvalidRefreshTokenError) for result in results)
-        == 1
-    )
+    assert isinstance(results[0], TokenPairResult)
+    assert isinstance(results[1], InvalidRefreshTokenError)
     session, tokens = await snapshot(test_session_factory, session_id)
     assert session.revoked_at is not None
     assert len(tokens) == 2 and sum(t.used_at is None for t in tokens) == 1
-    current = next(
-        result for result in results if isinstance(result, TokenPairResult)
+    assert (
+        next(
+            t for t in tokens if t.token_hash == hash_refresh_token(raw)
+        ).used_at
+        is not None
     )
+    current = results[0]
     with pytest.raises(InvalidRefreshTokenError):
         await service.refresh(current.refresh_token)
 
@@ -317,35 +378,98 @@ async def test_logout_all_used_token_revokes_only_replayed_session(
     ].revoked_at is None
 
 
-@pytest.mark.parametrize("other", ["logout", "logout_all"])
-async def test_concurrent_refresh_and_revoke_end_without_usable_token(
-    test_session_factory, jwt_key_files, other
+@pytest.mark.parametrize("first_operation", ["refresh", "logout"])
+async def test_refresh_and_logout_in_both_lock_orders(
+    test_session_factory, jwt_key_files, monkeypatch, first_operation
 ):
     user_id, _ = await create_user(test_session_factory)
     session_id, raw = await seed_session(test_session_factory, user_id)
+    other_id, other_raw = await seed_session(test_session_factory, user_id)
     _, service, _ = make_services(test_session_factory, jwt_key_files)
-    results = await together(
-        lambda: service.refresh(raw), lambda: getattr(service, other)(raw)
+    first = service.refresh if first_operation == "refresh" else service.logout
+    second = (
+        service.logout if first_operation == "refresh" else service.refresh
     )
-    assert all(
-        not isinstance(result, AuthTechnicalError) for result in results
+    results = await ordered_by_user_lock(
+        test_session_factory,
+        monkeypatch,
+        lambda: first(raw),
+        lambda: second(raw),
     )
     session, tokens = await snapshot(test_session_factory, session_id)
     assert session.revoked_at is not None
-    assert sum(t.used_at is None for t in tokens) == 1
-    current = next(t for t in tokens if t.used_at is None)
-    assert current.session_id == session_id
-    successful = next(
-        (result for result in results if isinstance(result, TokenPairResult)),
-        None,
-    )
-    if successful is not None:
+    assert (await snapshot(test_session_factory, other_id))[
+        0
+    ].revoked_at is None
+    assert isinstance(await service.refresh(other_raw), TokenPairResult)
+    if first_operation == "refresh":
+        assert isinstance(results[0], TokenPairResult) and results[1] is None
+        assert len(tokens) == 2
+        assert sum(t.used_at is None for t in tokens) == 1
+        assert (
+            next(
+                t for t in tokens if t.token_hash == hash_refresh_token(raw)
+            ).used_at
+            is not None
+        )
         with pytest.raises(InvalidRefreshTokenError):
-            await service.refresh(successful.refresh_token)
+            await service.refresh(results[0].refresh_token)
+    else:
+        assert results[0] is None
+        assert isinstance(results[1], InvalidRefreshTokenError)
+        assert len(tokens) == 1 and tokens[0].used_at is None
+    with pytest.raises(InvalidRefreshTokenError):
+        await service.refresh(raw)
 
 
-async def test_concurrent_login_and_logout_all_obey_user_lock(
-    test_session_factory, jwt_key_files, monkeypatch
+@pytest.mark.parametrize("first_operation", ["refresh", "logout_all"])
+async def test_refresh_and_logout_all_in_both_lock_orders(
+    test_session_factory, jwt_key_files, monkeypatch, first_operation
+):
+    user_id, _ = await create_user(test_session_factory)
+    session_id, raw = await seed_session(test_session_factory, user_id)
+    other_id, other_raw = await seed_session(test_session_factory, user_id)
+    _, service, _ = make_services(test_session_factory, jwt_key_files)
+    first = (
+        service.refresh if first_operation == "refresh" else service.logout_all
+    )
+    second = (
+        service.logout_all if first_operation == "refresh" else service.refresh
+    )
+    results = await ordered_by_user_lock(
+        test_session_factory,
+        monkeypatch,
+        lambda: first(raw),
+        lambda: second(raw),
+    )
+    session, tokens = await snapshot(test_session_factory, session_id)
+    other_session, other_tokens = await snapshot(
+        test_session_factory, other_id
+    )
+    assert session.revoked_at is not None
+    assert len(other_tokens) == 1 and other_tokens[0].used_at is None
+    if first_operation == "refresh":
+        assert isinstance(results[0], TokenPairResult)
+        assert isinstance(results[1], InvalidRefreshTokenError)
+        assert len(tokens) == 2 and sum(t.used_at is None for t in tokens) == 1
+        assert other_session.revoked_at is None
+        assert isinstance(await service.refresh(other_raw), TokenPairResult)
+        with pytest.raises(InvalidRefreshTokenError):
+            await service.refresh(results[0].refresh_token)
+    else:
+        assert results[0] is None
+        assert isinstance(results[1], InvalidRefreshTokenError)
+        assert len(tokens) == 1 and tokens[0].used_at is None
+        assert other_session.revoked_at is not None
+        with pytest.raises(InvalidRefreshTokenError):
+            await service.refresh(other_raw)
+    with pytest.raises(InvalidRefreshTokenError):
+        await service.refresh(raw)
+
+
+@pytest.mark.parametrize("first_operation", ["login", "logout_all"])
+async def test_login_and_logout_all_in_both_lock_orders(
+    test_session_factory, jwt_key_files, monkeypatch, first_operation
 ):
     user_id, email = await create_user(test_session_factory)
     old_id, raw = await seed_session(test_session_factory, user_id)
@@ -355,15 +479,36 @@ async def test_concurrent_login_and_logout_all_obey_user_lock(
 
     monkeypatch.setattr(login_module, "verify_password", verified)
     login, service, jwt = make_services(test_session_factory, jwt_key_files)
-    results = await together(
-        lambda: login.login(email, "correct-password-123"),
-        lambda: service.logout_all(raw),
+    first = (
+        (lambda: login.login(email, "correct-password-123"))
+        if first_operation == "login"
+        else (lambda: service.logout_all(raw))
     )
-    assert all(not isinstance(result, Exception) for result in results)
-    new_id = jwt.verify_access_token(results[0].access_token).session_id
+    second = (
+        (lambda: service.logout_all(raw))
+        if first_operation == "login"
+        else (lambda: login.login(email, "correct-password-123"))
+    )
+    results = await ordered_by_user_lock(
+        test_session_factory, monkeypatch, first, second
+    )
+    login_result = results[0] if first_operation == "login" else results[1]
+    logout_result = results[1] if first_operation == "login" else results[0]
+    assert isinstance(login_result, LoginResult)
+    assert logout_result is None
+    new_id = jwt.verify_access_token(login_result.access_token).session_id
     assert new_id != old_id
-    assert (await snapshot(test_session_factory, old_id))[
-        0
-    ].revoked_at is not None
-    new_session, _ = await snapshot(test_session_factory, new_id)
+    old_session, old_tokens = await snapshot(test_session_factory, old_id)
+    new_session, new_tokens = await snapshot(test_session_factory, new_id)
+    assert old_session.revoked_at is not None and len(old_tokens) == 1
+    assert len(new_tokens) == 1
     assert new_session.user_id == user_id
+    if first_operation == "login":
+        assert new_session.revoked_at is not None
+        with pytest.raises(InvalidRefreshTokenError):
+            await service.refresh(login_result.refresh_token)
+    else:
+        assert new_session.revoked_at is None
+        assert isinstance(
+            await service.refresh(login_result.refresh_token), TokenPairResult
+        )

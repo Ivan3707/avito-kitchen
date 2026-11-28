@@ -3,6 +3,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.core.access_logging import install_query_free_access_filter
 from app.core.errors import (
     ConflictError,
     RateLimitExceeded,
@@ -23,6 +24,8 @@ from app.modules.catalog.router import router as catalog_router
 from app.modules.catalog.sync.router import router as sync_router
 from app.modules.checkout.router import router as checkout_router
 from app.modules.orders.router import router as orders_router
+
+install_query_free_access_filter()
 
 app = FastAPI(
     title="Avito Kitchen",
