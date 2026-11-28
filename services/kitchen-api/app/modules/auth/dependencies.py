@@ -47,10 +47,13 @@ def require_trusted_origin(request: Request) -> None:
         raise HTTPException(status_code=403, detail="Untrusted origin")
 
 
-async def limit_login(request: Request, normalized_email: str) -> None:
+async def limit_login_ip(request: Request) -> None:
     await _enforce_rate_limit(
         request, "auth-login-ip", settings.AUTH_LOGIN_IP_RATE_LIMIT
     )
+
+
+async def limit_login_email(request: Request, normalized_email: str) -> None:
     email_key = sha256(normalized_email.encode()).hexdigest()
     retry_after = await request.app.state.rate_limiter.check(
         "auth-login-email",

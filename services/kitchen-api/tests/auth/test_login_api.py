@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
 from app.core.config import settings
 from app.core.dependencies import get_login_service
@@ -188,6 +189,9 @@ def test_failures_have_no_cookie(error, expected):
         assert response.headers["cache-control"] == "no-store"
         if expected == 401:
             assert response.json() == {"detail": "Invalid credentials"}
+        else:
+            assert response.json() == {"detail": "Internal server error"}
+            assert "test-access-token" not in response.text
     finally:
         app.dependency_overrides.clear()
 
@@ -244,5 +248,91 @@ def test_failed_attempt_counts_toward_email_limit(monkeypatch):
         assert first.status_code == 401
         assert second.status_code == 429
         assert len(service.calls) == 1
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_invalid_json_counts_only_against_ip_limit(monkeypatch):
+    monkeypatch.setattr(settings, "AUTH_LOGIN_IP_RATE_LIMIT", 1)
+    service = FakeLoginService()
+    app.dependency_overrides[get_login_service] = lambda: service
+    try:
+        with TestClient(app) as client:
+            first = client.post(
+                PATH,
+                content=b"invalid-json",
+                headers={"Origin": ORIGIN, "Content-Type": "application/json"},
+            )
+            buckets = client.app.state.rate_limiter._buckets
+            assert first.status_code == 422
+            assert len(buckets) == 1
+            assert {key[0] for key in buckets} == {"auth-login-ip"}
+            second = client.post(PATH, json=BODY, headers={"Origin": ORIGIN})
+            assert second.status_code == 429
+            assert int(second.headers["Retry-After"]) > 0
+            assert len(buckets) == 1
+            assert service.calls == []
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_invalid_body_counts_only_against_ip_limit(monkeypatch):
+    monkeypatch.setattr(settings, "AUTH_LOGIN_IP_RATE_LIMIT", 1)
+    service = FakeLoginService()
+    app.dependency_overrides[get_login_service] = lambda: service
+    try:
+        with TestClient(app) as client:
+            first = client.post(
+                PATH,
+                json={"email": "bad-email", "password": BODY["password"]},
+                headers={"Origin": ORIGIN},
+            )
+            second = client.post(PATH, json=BODY, headers={"Origin": ORIGIN})
+            assert first.status_code == 422
+            assert second.status_code == 429
+            assert {
+                key[0] for key in client.app.state.rate_limiter._buckets
+            } == {"auth-login-ip"}
+            assert service.calls == []
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_ip_limit_precedes_body_parsing_and_origin_content_type_keep_priority(
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "AUTH_LOGIN_IP_RATE_LIMIT", 1)
+    parsed = []
+    original_json = Request.json
+
+    async def tracked_json(self):
+        parsed.append(True)
+        return await original_json(self)
+
+    monkeypatch.setattr(Request, "json", tracked_json)
+    service = FakeLoginService()
+    app.dependency_overrides[get_login_service] = lambda: service
+    try:
+        with TestClient(app) as client:
+            first = client.post(PATH, json=BODY, headers={"Origin": ORIGIN})
+            blocked = client.post(PATH, json=BODY, headers={"Origin": ORIGIN})
+            bad_origin = client.post(
+                PATH, json=BODY, headers={"Origin": "null"}
+            )
+            bad_type = client.post(
+                PATH,
+                content=b"bad",
+                headers={"Origin": ORIGIN, "Content-Type": "text/plain"},
+            )
+            assert [
+                r.status_code for r in (first, blocked, bad_origin, bad_type)
+            ] == [200, 429, 403, 415]
+            assert len(parsed) == 1
+            assert {
+                key[0] for key in client.app.state.rate_limiter._buckets
+            } == {"auth-login-ip", "auth-login-email"}
+            assert service.calls == [
+                ("customer@example.com", BODY["password"])
+            ]
     finally:
         app.dependency_overrides.clear()

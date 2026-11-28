@@ -1,8 +1,14 @@
+import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from argon2.exceptions import Argon2Error, InvalidHashError
+from asyncpg.exceptions import (
+    InterfaceError,
+    InternalClientError,
+    PostgresError,
+)
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.security.email import normalize_email
@@ -23,6 +29,15 @@ from app.modules.auth.refresh_tokens import (
 from app.modules.users.models.user import UserRole
 
 SESSION_TTL = timedelta(days=14)
+DATABASE_ERRORS = (
+    SQLAlchemyError,
+    PostgresError,
+    InterfaceError,
+    InternalClientError,
+    OSError,
+    TimeoutError,
+)
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -54,17 +69,13 @@ class LoginService:
                     if user is not None
                     else self.dummy_password_hash
                 )
-        except SQLAlchemyError:
-            raise AuthTechnicalError(
-                "Authentication operation failed"
-            ) from None
+        except DATABASE_ERRORS as exc:
+            self._raise_technical_error("database", "lookup", exc)
 
         try:
             matches = await verify_password(password, checked_hash)
-        except (InvalidHashError, Argon2Error):
-            raise AuthTechnicalError(
-                "Authentication operation failed"
-            ) from None
+        except (InvalidHashError, Argon2Error) as exc:
+            self._raise_technical_error("argon2", "verify", exc)
         if not matches or user_id is None:
             raise InvalidCredentialsError("Invalid credentials")
 
@@ -107,12 +118,20 @@ class LoginService:
                 result = LoginResult(
                     access_token, raw_refresh, session.expires_at
                 )
-        except SQLAlchemyError:
-            raise AuthTechnicalError(
-                "Authentication operation failed"
-            ) from None
-        except TokenIssuanceError:
-            raise AuthTechnicalError(
-                "Authentication operation failed"
-            ) from None
+        except DATABASE_ERRORS as exc:
+            self._raise_technical_error("database", "create_session", exc)
+        except TokenIssuanceError as exc:
+            self._raise_technical_error("jwt", "issue_access_token", exc)
         return result
+
+    @staticmethod
+    def _raise_technical_error(
+        component: str, operation: str, exc: Exception
+    ) -> None:
+        logger.error(
+            "Auth technical failure component=%s operation=%s error_type=%s",
+            component,
+            operation,
+            type(exc).__name__,
+        )
+        raise AuthTechnicalError("Authentication operation failed") from None

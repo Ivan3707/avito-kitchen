@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.infrastructure.unit_of_work import UnitOfWork
@@ -237,9 +237,12 @@ async def test_concurrent_logins_have_independent_sessions(
     service = LoginService(
         lambda: UnitOfWork(test_session_factory), jwt_service, "dummy"
     )
-    results = await asyncio.gather(
-        service.login(email, "correct-password-123"),
-        service.login(email, "correct-password-123"),
+    results = await asyncio.wait_for(
+        asyncio.gather(
+            service.login(email, "correct-password-123"),
+            service.login(email, "correct-password-123"),
+        ),
+        timeout=10,
     )
     assert results[0].refresh_token != results[1].refresh_token
     async with UnitOfWork(test_session_factory) as uow:
@@ -275,22 +278,49 @@ async def test_password_change_between_transactions_rejects_login(
         lambda: UnitOfWork(test_session_factory), GoodJwt(), "dummy"
     )
     task = asyncio.create_task(service.login(email, "correct-password-123"))
-    await entered_verify.wait()
+    try:
+        await asyncio.wait_for(entered_verify.wait(), timeout=10)
+        async with UnitOfWork(test_session_factory) as uow:
+            user = await uow.users.users.get_by_id_for_update(user_id)
+            user.password_hash = "changed-hash"
+        continue_verify.set()
+        with pytest.raises(InvalidCredentialsError):
+            await asyncio.wait_for(task, timeout=10)
+    finally:
+        continue_verify.set()
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
     async with UnitOfWork(test_session_factory) as uow:
-        user = await uow.users.users.get_by_id_for_update(user_id)
-        user.password_hash = "changed-hash"
-    continue_verify.set()
-    with pytest.raises(InvalidCredentialsError):
-        await task
+        assert (
+            await uow.session.scalar(
+                select(func.count())
+                .select_from(UserSession)
+                .where(UserSession.user_id == user_id)
+            )
+            == 0
+        )
+        assert (
+            await uow.session.scalar(
+                select(func.count())
+                .select_from(RefreshToken)
+                .join(UserSession)
+                .where(UserSession.user_id == user_id)
+            )
+            == 0
+        )
 
 
 async def test_user_row_lock_serializes_auth_updates(test_session_factory):
     user_id, _ = await create_user(test_session_factory)
     attempting_lock = asyncio.Event()
     acquired_lock = asyncio.Event()
+    second_pid = asyncio.Future()
 
     async def second_transaction():
         async with UnitOfWork(test_session_factory) as uow:
+            pid = await uow.session.scalar(text("SELECT pg_backend_pid()"))
+            second_pid.set_result(pid)
             attempting_lock.set()
             user = await uow.users.users.get_by_id_for_update(user_id)
             assert user is not None
@@ -299,9 +329,33 @@ async def test_user_row_lock_serializes_auth_updates(test_session_factory):
     async with UnitOfWork(test_session_factory) as first_uow:
         locked_user = await first_uow.users.users.get_by_id_for_update(user_id)
         assert locked_user is not None
+        first_pid = await first_uow.session.scalar(
+            text("SELECT pg_backend_pid()")
+        )
         second = asyncio.create_task(second_transaction())
-        await attempting_lock.wait()
-        with pytest.raises(TimeoutError):
-            await asyncio.wait_for(acquired_lock.wait(), timeout=0.1)
-    await second
+        try:
+            await asyncio.wait_for(attempting_lock.wait(), timeout=10)
+            pid = await asyncio.wait_for(second_pid, timeout=10)
+            async with asyncio.timeout(10):
+                while True:
+                    async with UnitOfWork(test_session_factory) as observer:
+                        blockers = await observer.session.scalar(
+                            text("SELECT pg_blocking_pids(:pid)").bindparams(
+                                pid=pid
+                            )
+                        )
+                    if first_pid in blockers:
+                        break
+                    await asyncio.sleep(0.05)
+            assert not acquired_lock.is_set()
+        except BaseException:
+            second.cancel()
+            await asyncio.gather(second, return_exceptions=True)
+            raise
+    try:
+        await asyncio.wait_for(second, timeout=10)
+    finally:
+        if not second.done():
+            second.cancel()
+        await asyncio.gather(second, return_exceptions=True)
     assert acquired_lock.is_set()

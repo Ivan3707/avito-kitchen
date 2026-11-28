@@ -17,7 +17,8 @@ from app.modules.auth.dependencies import (
     _limit_registration,
     _limit_resend,
     _limit_verification,
-    limit_login,
+    limit_login_email,
+    limit_login_ip,
     require_trusted_origin,
 )
 from app.modules.auth.login import LoginService
@@ -78,6 +79,7 @@ async def login(
     )
     if content_type != "application/json":
         raise HTTPException(status_code=415, detail="Unsupported media type")
+    await limit_login_ip(request)
     try:
         body = LoginRequest.model_validate(await request.json())
     except (ValidationError, ValueError) as exc:
@@ -92,7 +94,7 @@ async def login(
                 }
             ]
         ) from None
-    await limit_login(request, str(body.email))
+    await limit_login_email(request, str(body.email))
     result = await service.login(str(body.email), body.password)
     max_age = max(
         0,
