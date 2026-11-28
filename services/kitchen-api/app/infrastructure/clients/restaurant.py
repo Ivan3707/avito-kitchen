@@ -1,34 +1,41 @@
-from typing import Any
-
 import httpx
 from pydantic import ValidationError
 
-from app.integration.schemas.orders import RestaurantOrderResponse
-
-
-class RestaurantTimeoutError(Exception):
-    pass
-
-
-class RestaurantCommunicationError(Exception):
-    pass
+from app.modules.orders.errors import (
+    RestaurantCommunicationError,
+    RestaurantTimeoutError,
+)
+from app.modules.orders.ports import RestaurantOrderCommand
+from app.modules.orders.schemas import RestaurantOrderResponse
 
 
 class RestaurantClient:
-    def __init__(self, base_url: str) -> None:
+    def __init__(self, base_url: str, client: httpx.AsyncClient) -> None:
         self.base_url = base_url.rstrip("/")
+        self.client = client
 
     async def create_order(
         self,
-        payload: dict[str, Any],
+        order: RestaurantOrderCommand,
     ) -> RestaurantOrderResponse:
+        payload = {
+            "order_id": order.order_id,
+            "branch_external_id": order.branch_external_id,
+            "items": [
+                {
+                    "menu_item_external_id": item.menu_item_external_id,
+                    "quantity": item.quantity,
+                    "unit_price": item.unit_price,
+                }
+                for item in order.items
+            ],
+        }
         try:
-            async with httpx.AsyncClient() as client:
-                response = await client.post(
-                    f"{self.base_url}/orders",
-                    json=payload,
-                    timeout=5.0,
-                )
+            response = await self.client.post(
+                f"{self.base_url}/orders",
+                json=payload,
+                timeout=5.0,
+            )
         except (httpx.TimeoutException, httpx.ConnectError) as exc:
             raise RestaurantTimeoutError from exc
 
