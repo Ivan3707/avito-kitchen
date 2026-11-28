@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import Boolean, CheckConstraint, DateTime, String, Text
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infrastructure.database.base import Base, TimestampMixin
 
@@ -16,6 +16,13 @@ class UserRole(StrEnum):
 
 class User(TimestampMixin, Base):
     __tablename__ = "users"
+
+    sessions = relationship(
+        "UserSession",
+        back_populates="user",
+        lazy="raise",
+        passive_deletes=True,
+    )
 
     id: Mapped[UUID] = mapped_column(
         PG_UUID(as_uuid=True),

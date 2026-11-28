@@ -12,6 +12,7 @@ from app.core.lifespan import lifespan
 from app.infrastructure.database import models  # noqa: F401
 from app.modules.auth.errors import (
     AuthTechnicalError,
+    InvalidCredentialsError,
     InvalidVerificationError,
 )
 from app.modules.auth.router import router as auth_router
@@ -33,6 +34,24 @@ app.include_router(orders_router)
 app.include_router(cart_router)
 app.include_router(checkout_router)
 app.include_router(auth_router)
+
+
+@app.middleware("http")
+async def prevent_login_caching(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path == "/api/v1/auth/login":
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.exception_handler(InvalidCredentialsError)
+async def handle_invalid_credentials(
+    request: Request, exc: InvalidCredentialsError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=401, content={"detail": "Invalid credentials"}
+    )
+
 
 _AUTH_REQUEST_FIELDS = {"email", "password", "token"}
 

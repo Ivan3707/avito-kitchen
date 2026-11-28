@@ -263,6 +263,24 @@ docker compose ps
 
 В текущей конфигурации Compose миграции обоих сервисов запускаются автоматически перед Uvicorn. Перед запуском с существующими volumes проверьте целевые базы и сделайте резервную копию при необходимости.
 
+### Локальный Login
+
+После применения миграций и подтверждения email войдите через Swagger UI
+Kitchen API по адресу `http://127.0.0.1:8000/docs` или отправьте запрос из
+PowerShell с `Origin: http://127.0.0.1:8000`:
+
+```powershell
+$body = @{ email = "customer@example.com"; password = "example-password" } | ConvertTo-Json
+Invoke-WebRequest -Uri http://127.0.0.1:8000/api/v1/auth/login -Method Post -ContentType "application/json" -Headers @{ Origin = "http://127.0.0.1:8000" } -Body $body -SessionVariable loginSession
+```
+
+Ответ содержит access JWT; непрозрачный refresh token выдаётся только через
+`HttpOnly` cookie. Сессия истекает через абсолютные 14 дней и не продлевается
+cookie. В локальном HTTP-стенде Compose установлено `AUTH_COOKIE_SECURE=false`;
+по умолчанию требуется `Secure=true` и HTTPS. Refresh и logout endpoints пока
+отсутствуют. Ограничение частоты Login хранится в памяти процесса и не
+распределяется между экземплярами приложения.
+
 | Компонент | Адрес по умолчанию |
 |---|---|
 | Kitchen API | http://localhost:8000 |

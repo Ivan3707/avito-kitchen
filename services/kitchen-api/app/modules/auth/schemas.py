@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -24,6 +24,17 @@ class StrictRequest(BaseModel):
 class RegistrationRequest(StrictRequest):
     email: NormalizedEmail
     password: Password
+
+
+class LoginRequest(StrictRequest):
+    email: NormalizedEmail
+    password: Password
+
+
+class LoginResponse(BaseModel):
+    access_token: str
+    token_type: Literal["Bearer"]
+    expires_in: Literal[900]
 
 
 class VerifyEmailRequest(StrictRequest):

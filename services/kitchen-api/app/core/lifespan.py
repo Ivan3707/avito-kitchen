@@ -1,3 +1,4 @@
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -6,11 +7,13 @@ from fastapi import FastAPI
 
 from app.core.config import settings
 from app.core.rate_limit import InMemoryRateLimiter
+from app.core.security.passwords import hash_password
 from app.infrastructure.clients.email import EmailClient
 from app.infrastructure.clients.restaurant import RestaurantClient
 from app.infrastructure.database.session import async_session_maker, engine
 from app.infrastructure.unit_of_work import UnitOfWork
 from app.modules.auth.jwt import JwtTokenService
+from app.modules.auth.login import LoginService
 from app.modules.auth.registration import RegistrationService
 from app.modules.cart.service import CartService
 from app.modules.catalog.service import CatalogService
@@ -29,6 +32,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             issuer=settings.JWT_ISSUER,
             key_id=settings.JWT_KEY_ID,
         )
+        dummy_password_hash = await hash_password(secrets.token_urlsafe(32))
         async with httpx.AsyncClient() as http_client:
 
             def uow_factory() -> UnitOfWork:
@@ -64,6 +68,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             )
             app.state.registration_service = RegistrationService(
                 email_client, uow_factory, UserService()
+            )
+            app.state.login_service = LoginService(
+                uow_factory, app.state.jwt_token_service, dummy_password_hash
             )
             yield
     finally:

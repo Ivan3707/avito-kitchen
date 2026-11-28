@@ -24,6 +24,8 @@ def test_all_orm_models_are_registered() -> None:
         "order_items",
         "users",
         "user_action_tokens",
+        "user_sessions",
+        "refresh_tokens",
     }
     configure_mappers()
 
@@ -43,6 +45,8 @@ async def test_all_repository_groups_share_one_session() -> None:
             uow.orders.orders,
             uow.users.users,
             uow.auth.user_action_tokens,
+            uow.auth.user_sessions,
+            uow.auth.refresh_tokens,
         ]
         assert all(repo.session is session for repo in repositories)
     session.commit.assert_awaited_once()

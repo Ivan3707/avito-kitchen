@@ -1,7 +1,9 @@
+from app.modules.auth.models.refresh_token import RefreshToken
 from app.modules.auth.models.user_action_token import (
     TokenPurpose,
     UserActionToken,
 )
+from app.modules.auth.models.user_session import UserSession
 from app.modules.cart.models.cart import Cart
 from app.modules.cart.models.cart_item import CartItem
 from app.modules.catalog.models.branch_menu_item import BranchMenuItem
@@ -29,4 +31,6 @@ __all__ = [
     "UserRole",
     "UserActionToken",
     "TokenPurpose",
+    "UserSession",
+    "RefreshToken",
 ]

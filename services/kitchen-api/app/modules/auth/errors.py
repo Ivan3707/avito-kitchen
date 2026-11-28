@@ -23,3 +23,7 @@ class JwtKeyConfigurationError(Exception):
 
 class TokenIssuanceError(Exception):
     pass
+
+
+class InvalidCredentialsError(ServiceError):
+    pass

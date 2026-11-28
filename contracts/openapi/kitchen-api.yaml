@@ -5,8 +5,8 @@ info:
   description: |
     HTTP API учебного backend-проекта Avito-Kitchen.
 
-    Спецификация описывает текущие маршруты Kitchen API, а не будущие
-    контракты Demo Restaurant, аутентификации или Kafka. X-User-Email —
+    Спецификация описывает текущие маршруты Kitchen API, включая Login,
+    но не будущие контракты Demo Restaurant или Kafka. X-User-Email —
     временная идентификация покупателя, не механизм аутентификации.
     Межсервисная аутентификация пока не реализована.
 
@@ -33,6 +33,53 @@ tags:
     description: Restaurant integration API
 
 paths:
+
+  /api/v1/auth/login:
+    post:
+      tags: [auth]
+      summary: Create a user session
+      operationId: login
+      description: Requires a verified, active account and an exact trusted Origin. The refresh token is returned only in an HttpOnly cookie with Path=/api/v1/auth and SameSite=Strict. Login responses use Cache-Control=no-store.
+      parameters:
+        - name: Origin
+          in: header
+          required: true
+          schema:
+            type: string
+            example: http://127.0.0.1:8000
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Access token issued and refresh cookie set.
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+            Set-Cookie:
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "401":
+          description: Invalid credentials.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ErrorResponse"}
+        "403":
+          description: Untrusted Origin.
+        "415":
+          description: Unsupported Content-Type.
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          description: Rate limited. Retry-After header is present.
+        "500":
+          description: Technical failure.
 
   # ============================================================
   # CLIENT API — CATALOG
@@ -488,6 +535,22 @@ components:
             $ref: "#/components/schemas/HTTPValidationError"
 
   schemas:
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: {type: string, format: email}
+        password: {type: string, minLength: 15, maxLength: 128}
+
+    LoginResponse:
+      type: object
+      required: [access_token, token_type, expires_in]
+      properties:
+        access_token: {type: string}
+        token_type: {type: string, const: Bearer}
+        expires_in: {type: integer, const: 900}
 
     ErrorResponse:
       type: object

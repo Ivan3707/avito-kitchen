@@ -21,6 +21,11 @@ def test_lifespan_reuses_and_closes_http_client(
     )
     with TestClient(app):
         assert app.state.jwt_token_service is not None
+        assert (
+            app.state.login_service.jwt_token_service
+            is app.state.jwt_token_service
+        )
+        assert app.state.login_service.dummy_password_hash
         client = app.state.order_service.restaurant_client.client
         assert not client.is_closed
         assert (

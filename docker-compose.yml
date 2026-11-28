@@ -31,6 +31,7 @@ services:
       EMAIL_VERIFICATION_BASE_URL: http://127.0.0.1:8000/docs
       JWT_PRIVATE_KEY_PATH: /run/secrets/jwt_private
       JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public
+      AUTH_COOKIE_SECURE: "false"
     secrets:
       - jwt_private
       - jwt_public

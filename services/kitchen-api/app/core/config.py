@@ -1,4 +1,4 @@
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,9 +22,26 @@ class Settings(BaseSettings):
     AUTH_REGISTER_RATE_LIMIT: int = Field(default=10, gt=0)
     AUTH_RESEND_RATE_LIMIT: int = Field(default=10, gt=0)
     AUTH_VERIFY_RATE_LIMIT: int = Field(default=20, gt=0)
+    AUTH_LOGIN_IP_RATE_LIMIT: int = Field(default=10, gt=0)
+    AUTH_LOGIN_EMAIL_RATE_LIMIT: int = Field(default=5, gt=0)
+    AUTH_COOKIE_SECURE: bool = True
+    AUTH_TRUSTED_ORIGINS: list[str] = ["http://127.0.0.1:8000"]
+
     AUTH_RATE_LIMIT_WINDOW_SECONDS: int = Field(default=60, gt=0)
     AUTH_RATE_LIMIT_MAX_BUCKETS: int = Field(default=10_000, gt=0)
     AUTH_RATE_LIMIT_CLEANUP_INTERVAL_SECONDS: int = Field(default=60, gt=0)
+
+    @field_validator("AUTH_TRUSTED_ORIGINS")
+    @classmethod
+    def validate_trusted_origins(cls, origins: list[str]) -> list[str]:
+        if not origins or any(
+            not origin or origin == "null" or "*" in origin
+            for origin in origins
+        ):
+            raise ValueError(
+                "AUTH_TRUSTED_ORIGINS must contain explicit origins"
+            )
+        return origins
 
     model_config = SettingsConfigDict(
         env_file=".env",

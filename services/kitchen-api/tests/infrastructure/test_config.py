@@ -11,6 +11,9 @@ pytestmark = pytest.mark.unit
 def test_config_import_in_docker_layout_without_resolving_repo_path(
     tmp_path, monkeypatch
 ):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("JWT_PRIVATE_KEY_PATH", raising=False)
+    monkeypatch.delenv("JWT_PUBLIC_KEY_PATH", raising=False)
     docker_config = tmp_path / "app" / "app" / "core" / "config.py"
     docker_config.parent.mkdir(parents=True)
     source = Path(__file__).resolve().parents[2] / "app/core/config.py"
