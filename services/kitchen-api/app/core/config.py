@@ -1,17 +1,11 @@
-from pathlib import Path
-
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     database_url: str
-    JWT_PRIVATE_KEY_PATH: str = str(
-        Path(__file__).resolve().parents[4] / "secrets/jwt_private.pem"
-    )
-    JWT_PUBLIC_KEY_PATH: str = str(
-        Path(__file__).resolve().parents[4] / "secrets/jwt_public.pem"
-    )
+    JWT_PRIVATE_KEY_PATH: str = "/run/secrets/jwt_private"
+    JWT_PUBLIC_KEY_PATH: str = "/run/secrets/jwt_public"
     JWT_ISSUER: str = "avito-kitchen"
     JWT_KEY_ID: str = "kitchen-key-1"
     DEMO_RESTAURANT_URL: str = "http://demo-restaurant:8001"

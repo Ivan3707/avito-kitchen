@@ -234,7 +234,25 @@ Set-Location ../..
 build context. Docker Compose подключает их только к Kitchen API как secrets;
 приложение проверяет пару при запуске и завершает запуск при ошибке. Для
 запуска Kitchen API вне Compose пути можно задать через
-`JWT_PRIVATE_KEY_PATH` и `JWT_PUBLIC_KEY_PATH`.
+`JWT_PRIVATE_KEY_PATH` и `JWT_PUBLIC_KEY_PATH`. На POSIX приватный файл
+создаётся с правами не шире `0600`. На Windows ограничьте доступ к каталогу
+`secrets` средствами NTFS ACL: его должны читать только нужные пользователи
+и процессы. Docker Compose Secrets монтирует файлы в контейнер, но не шифрует
+исходные файлы на хосте.
+
+Для локального запуска Kitchen API вне Docker укажите пути к созданной паре
+в PowerShell из каталога `services/kitchen-api`:
+
+```powershell
+$env:JWT_PRIVATE_KEY_PATH = (Resolve-Path ../../secrets/jwt_private.pem).Path
+$env:JWT_PUBLIC_KEY_PATH = (Resolve-Path ../../secrets/jwt_public.pem).Path
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Вместо переменных окружения можно указать те же пути в локальном `.env`.
+Значения по умолчанию `/run/secrets/jwt_private` и
+`/run/secrets/jwt_public` предназначены для Docker Compose. Импорт
+конфигурации не читает ключи; проверка пары обязательна при запуске приложения.
 
 Необходимы Docker и Docker Compose. Из корня репозитория:
 
