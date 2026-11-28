@@ -47,6 +47,7 @@ def test_key_paths_can_be_overridden_by_environment(monkeypatch, tmp_path):
 
 
 def test_key_paths_can_be_overridden_by_dotenv(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("JWT_PRIVATE_KEY_PATH", raising=False)
     monkeypatch.delenv("JWT_PUBLIC_KEY_PATH", raising=False)
     env_file = tmp_path / ".env"
