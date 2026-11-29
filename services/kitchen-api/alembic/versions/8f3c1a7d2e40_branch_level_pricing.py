@@ -47,8 +47,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute(
-        "LOCK TABLE menu_items, branch_menu_items "
-        "IN ACCESS EXCLUSIVE MODE"
+        "LOCK TABLE menu_items, branch_menu_items IN ACCESS EXCLUSIVE MODE"
     )
     unsafe_items = (
         op.get_bind()
