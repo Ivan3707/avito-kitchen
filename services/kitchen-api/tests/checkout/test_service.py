@@ -3,6 +3,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.core.errors import ResourceNotFoundError
 from app.modules.cart.models.cart import Cart
 from app.modules.cart.models.cart_item import CartItem
 from app.modules.cart.service import CartService
@@ -94,6 +95,7 @@ def setup_checkout(
             assert len(entered) == 1
             assert FakeUow.active == 0
             assert kwargs["request"].items[0].quantity == 2
+            assert kwargs["user_id"] == user.id
             cart.update_item_quantity(
                 menu_item.id, item.quantity + extra_quantity
             )
@@ -126,7 +128,7 @@ async def test_checkout_removes_only_ordered_quantities(monkeypatch):
         service.cart_service, "remove_ordered_quantities", tracked
     )
     response = await service.checkout(
-        "user@example.com", uuid4(), CheckoutRequest(order_id="order-1")
+        cart.user_id, uuid4(), CheckoutRequest(order_id="order-1")
     )
     assert response.accepted is True
     assert item.quantity == 3
@@ -139,7 +141,7 @@ async def test_checkout_removes_only_ordered_quantities(monkeypatch):
 async def test_checkout_removes_fully_ordered_item():
     service, cart, _item, entered = setup_checkout(True)
     response = await service.checkout(
-        "user@example.com", uuid4(), CheckoutRequest(order_id="order-1")
+        cart.user_id, uuid4(), CheckoutRequest(order_id="order-1")
     )
     assert response.accepted is True
     assert cart.items == []
@@ -152,7 +154,7 @@ async def test_checkout_keeps_item_added_after_order_request():
         True, add_unordered_item=True
     )
     response = await service.checkout(
-        "user@example.com", uuid4(), CheckoutRequest(order_id="order-1")
+        cart.user_id, uuid4(), CheckoutRequest(order_id="order-1")
     )
     assert response.accepted is True
     assert len(cart.items) == 1
@@ -170,9 +172,65 @@ async def test_checkout_preserves_cart_on_rejection_or_unknown_result(reason):
         False, rejection_reason=reason
     )
     response = await service.checkout(
-        "user@example.com", uuid4(), CheckoutRequest(order_id="order-1")
+        cart.user_id, uuid4(), CheckoutRequest(order_id="order-1")
     )
     assert response.accepted is False
     assert response.reason == reason
     assert cart.items == [item] and item.quantity == 2
     assert len(entered) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("foreign", [False, True])
+async def test_empty_cart_retry_checks_owner_then_branch(foreign):
+    user_id = uuid4()
+    branch_id = uuid4()
+    restaurant_id = uuid4()
+    branch = Obj(
+        id=branch_id,
+        restaurant_id=restaurant_id,
+        is_active=True,
+        is_accepting_orders=True,
+    )
+    restaurant = Obj(id=restaurant_id)
+    existing = Obj(
+        user_id=uuid4() if foreign else user_id,
+        branch_id=uuid4(),
+        status="confirmed",
+    )
+
+    class Orders:
+        async def get_by_external_id(self, *args):
+            return existing
+
+    class Uow:
+        catalog = Obj(
+            restaurant_branches=Repo(branch), restaurants=Repo(restaurant)
+        )
+        cart = Obj(carts=Repo(None))
+        orders = Obj(orders=Orders())
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+    class NoOrderCall:
+        async def create_order(self, **kwargs):
+            raise AssertionError("Restaurant order must not be created")
+
+    service = CheckoutService(
+        CartService(lambda: Uow()), NoOrderCall(), lambda: Uow()
+    )
+    if foreign:
+        with pytest.raises(ResourceNotFoundError, match="Order not found"):
+            await service.checkout(
+                user_id, branch_id, CheckoutRequest(order_id="key")
+            )
+    else:
+        result = await service.checkout(
+            user_id, branch_id, CheckoutRequest(order_id="key")
+        )
+        assert result.accepted is False
+        assert result.reason == "Order ID was already used for another request"

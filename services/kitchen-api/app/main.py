@@ -14,6 +14,7 @@ from app.infrastructure.database import models  # noqa: F401
 from app.modules.auth.cookies import clear_refresh_cookie
 from app.modules.auth.errors import (
     AuthTechnicalError,
+    InvalidAccessTokenError,
     InvalidCredentialsError,
     InvalidRefreshTokenError,
     InvalidVerificationError,
@@ -44,14 +45,33 @@ app.include_router(auth_router)
 @app.middleware("http")
 async def prevent_auth_session_caching(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path in {
-        "/api/v1/auth/login",
-        "/api/v1/auth/refresh",
-        "/api/v1/auth/logout",
-        "/api/v1/auth/logout-all",
-    }:
+    if (
+        request.url.path.startswith("/api/v1/orders")
+        or (
+            request.url.path.startswith("/api/v1/branches/")
+            and ("/cart" in request.url.path)
+        )
+        or request.url.path
+        in {
+            "/api/v1/auth/login",
+            "/api/v1/auth/refresh",
+            "/api/v1/auth/logout",
+            "/api/v1/auth/logout-all",
+        }
+    ):
         response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@app.exception_handler(InvalidAccessTokenError)
+async def handle_invalid_access_token(
+    request: Request, exc: InvalidAccessTokenError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=401,
+        content={"detail": "Invalid access token"},
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 @app.exception_handler(InvalidCredentialsError)

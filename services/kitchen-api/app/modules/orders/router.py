@@ -1,29 +1,34 @@
-from fastapi import APIRouter, Depends, Header
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query
 
 from app.core.dependencies import get_order_service
+from app.modules.auth.dependencies import require_permission
+from app.modules.auth.permissions import Permission
+from app.modules.auth.principal import Principal
 from app.modules.orders.schemas import (
-    CreateOrderRequest,
-    CreateOrderResponse,
-    OrderValidationRequest,
-    OrderValidationResponse,
+    OrderDetailResponse,
+    OrderSummaryResponse,
 )
 from app.modules.orders.service import OrderService
 
-router = APIRouter(prefix="/integration/v1", tags=["integration"])
+router = APIRouter(prefix="/api/v1/orders", tags=["orders"])
 
 
-@router.post("/orders/validate", response_model=OrderValidationResponse)
-async def validate_order(
-    payload: OrderValidationRequest,
+@router.get("", response_model=list[OrderSummaryResponse])
+async def list_orders(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    principal: Principal = Depends(require_permission(Permission.ORDER_READ)),
     service: OrderService = Depends(get_order_service),
-) -> OrderValidationResponse:
-    return await service.validate(payload)
+) -> list[OrderSummaryResponse]:
+    return await service.list_orders(principal.user_id, limit, offset)
 
 
-@router.post("/orders", response_model=CreateOrderResponse)
-async def create_order(
-    payload: CreateOrderRequest,
-    x_user_email: str = Header(...),
+@router.get("/{order_id}", response_model=OrderDetailResponse)
+async def get_order_detail(
+    order_id: UUID,
+    principal: Principal = Depends(require_permission(Permission.ORDER_READ)),
     service: OrderService = Depends(get_order_service),
-) -> CreateOrderResponse:
-    return await service.create_order(request=payload, user_email=x_user_email)
+) -> OrderDetailResponse:
+    return await service.get_order_detail(order_id, principal.user_id)

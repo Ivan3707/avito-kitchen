@@ -1,3 +1,4 @@
+from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
@@ -162,3 +163,25 @@ class RestaurantOrderResponse(BaseModel):
         ):
             raise ValueError("rejected order requires reason and no id")
         return self
+
+
+class OrderSummaryResponse(BaseModel):
+    id: UUID
+    restaurant_id: UUID
+    branch_id: UUID
+    status: str
+    total_price: int
+    created_at: datetime
+
+
+class OrderHistoryItemResponse(BaseModel):
+    menu_item_id: UUID
+    product_name: str
+    unit_price: int
+    quantity: int
+
+
+class OrderDetailResponse(OrderSummaryResponse):
+    updated_at: datetime
+    items: list[OrderHistoryItemResponse]
+    reason: ValidationIssue | None

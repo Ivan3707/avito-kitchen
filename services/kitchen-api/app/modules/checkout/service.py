@@ -20,16 +20,11 @@ class CheckoutService:
 
     async def checkout(
         self,
-        user_email: str,
+        user_id: UUID,
         branch_id: UUID,
         request: CheckoutRequest,
     ) -> CheckoutResponse:
         async with self.uow_factory() as uow:
-            user = await uow.users.users.get_by_email(user_email)
-            if user is None:
-                return CheckoutResponse(
-                    accepted=False, reason="Cart not found"
-                )
             branch = await uow.catalog.restaurant_branches.get_by_id(branch_id)
             if branch is None:
                 return CheckoutResponse(
@@ -43,14 +38,19 @@ class CheckoutService:
                 branch.restaurant_id
             )
             cart = await uow.cart.carts.get_by_user_and_branch_for_update(
-                user.id, branch_id
+                user_id, branch_id
             )
             if cart is None or not cart.items:
                 existing = await uow.orders.orders.get_by_external_id(
                     restaurant.id, request.order_id
                 )
                 if existing is not None:
-                    OrderService.ensure_owner(existing, user.id)
+                    OrderService.ensure_owner(existing, user_id)
+                    if existing.branch_id != branch_id:
+                        return CheckoutResponse(
+                            accepted=False,
+                            reason="Order ID was already used for another request",
+                        )
                 if existing is not None and existing.status != "pending":
                     stored = OrderService.stored_response(existing)
                     return CheckoutResponse(
@@ -98,7 +98,7 @@ class CheckoutService:
 
         result = await self.order_service.create_order(
             request=order_request,
-            user_email=user_email,
+            user_id=user_id,
         )
 
         if not result.accepted:
@@ -112,9 +112,8 @@ class CheckoutService:
             )
 
         async with self.uow_factory() as uow:
-            user = await uow.users.users.get_by_email(user_email)
             await self.cart_service.remove_ordered_quantities(
-                uow, user.id, branch_id, ordered_quantities
+                uow, user_id, branch_id, ordered_quantities
             )
 
         return CheckoutResponse(

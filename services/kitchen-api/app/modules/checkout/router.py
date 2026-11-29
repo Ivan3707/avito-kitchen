@@ -1,8 +1,11 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends
 
 from app.core.dependencies import get_checkout_service
+from app.modules.auth.dependencies import require_permission
+from app.modules.auth.permissions import Permission
+from app.modules.auth.principal import Principal
 from app.modules.checkout.schemas import CheckoutRequest, CheckoutResponse
 from app.modules.checkout.service import CheckoutService
 
@@ -15,9 +18,11 @@ router = APIRouter(prefix="/api/v1", tags=["cart"])
 async def checkout_cart(
     branch_id: UUID,
     request: CheckoutRequest,
-    x_user_email: str = Header(...),
+    principal: Principal = Depends(
+        require_permission(Permission.ORDER_CREATE)
+    ),
     service: CheckoutService = Depends(get_checkout_service),
 ) -> CheckoutResponse:
     return await service.checkout(
-        user_email=x_user_email, branch_id=branch_id, request=request
+        user_id=principal.user_id, branch_id=branch_id, request=request
     )

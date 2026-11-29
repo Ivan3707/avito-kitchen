@@ -1,8 +1,11 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends
 
 from app.core.dependencies import get_cart_service
+from app.modules.auth.dependencies import require_permission
+from app.modules.auth.permissions import Permission
+from app.modules.auth.principal import Principal
 from app.modules.cart.schemas import (
     AddCartItemRequest,
     CartResponse,
@@ -16,20 +19,22 @@ router = APIRouter(prefix="/api/v1", tags=["cart"])
 @router.get("/branches/{branch_id}/cart", response_model=CartResponse)
 async def get_cart(
     branch_id: UUID,
-    x_user_email: str = Header(...),
+    principal: Principal = Depends(require_permission(Permission.CART_READ)),
     service: CartService = Depends(get_cart_service),
 ) -> CartResponse:
-    return await service.get_cart_by_email(x_user_email, branch_id)
+    return await service.get_cart_for_user(principal.user_id, branch_id)
 
 
 @router.post("/branches/{branch_id}/cart/items", response_model=CartResponse)
 async def add_cart_item(
     branch_id: UUID,
     request: AddCartItemRequest,
-    x_user_email: str = Header(...),
+    principal: Principal = Depends(require_permission(Permission.CART_WRITE)),
     service: CartService = Depends(get_cart_service),
 ) -> CartResponse:
-    return await service.add_item_by_email(x_user_email, branch_id, request)
+    return await service.add_item_for_user(
+        principal.user_id, branch_id, request
+    )
 
 
 @router.patch(
@@ -40,11 +45,11 @@ async def update_cart_item(
     branch_id: UUID,
     menu_item_id: UUID,
     request: UpdateCartItemRequest,
-    x_user_email: str = Header(...),
+    principal: Principal = Depends(require_permission(Permission.CART_WRITE)),
     service: CartService = Depends(get_cart_service),
 ) -> CartResponse:
-    return await service.update_item_by_email(
-        x_user_email, branch_id, menu_item_id, request
+    return await service.update_item_for_user(
+        principal.user_id, branch_id, menu_item_id, request
     )
 
 
@@ -55,9 +60,9 @@ async def update_cart_item(
 async def remove_cart_item(
     branch_id: UUID,
     menu_item_id: UUID,
-    x_user_email: str = Header(...),
+    principal: Principal = Depends(require_permission(Permission.CART_WRITE)),
     service: CartService = Depends(get_cart_service),
 ) -> CartResponse:
-    return await service.remove_item_by_email(
-        x_user_email, branch_id, menu_item_id
+    return await service.remove_item_for_user(
+        principal.user_id, branch_id, menu_item_id
     )

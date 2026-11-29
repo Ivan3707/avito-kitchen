@@ -58,12 +58,13 @@ async def create_catalog(
     async with UnitOfWork(session_factory) as uow:
         user = await uow.users.users.get_by_email("customer@example.com")
         if user is None:
-            uow.users.users.add(
+            user = uow.users.users.add(
                 User(
                     email="customer@example.com",
                     password_hash="test-password-hash",
                 )
             )
+        await uow.flush()
         restaurant = uow.catalog.restaurants.add(
             Restaurant(
                 external_id=external_id,
@@ -109,7 +110,7 @@ async def create_catalog(
                 price=price,
             )
         )
-    return external_id, branch_external_id
+    return external_id, branch_external_id, user.id
 
 
 def request(restaurant_id, branch_id, *, order_id="order-1", price=100):
@@ -164,7 +165,9 @@ async def stored_order(
 
 @pytest.mark.asyncio
 async def test_create_order_and_retry_are_idempotent(test_session_factory):
-    restaurant_id, branch_id = await create_catalog(test_session_factory)
+    restaurant_id, branch_id, user_id = await create_catalog(
+        test_session_factory
+    )
     active_transactions = 0
 
     class TrackingUow(UnitOfWork):
@@ -193,9 +196,9 @@ async def test_create_order_and_retry_are_idempotent(test_session_factory):
 
     service = OrderService(uow_factory, client)
     order_request = request(restaurant_id, branch_id)
-    first = await service.create_order(order_request, "customer@example.com")
+    first = await service.create_order(order_request, user_id)
     after_first = await stored_order(test_session_factory, restaurant_id)
-    second = await service.create_order(order_request, "customer@example.com")
+    second = await service.create_order(order_request, user_id)
     after_second = await stored_order(test_session_factory, restaurant_id)
     assert first.accepted is True
     assert (
@@ -228,7 +231,9 @@ async def test_create_order_and_retry_are_idempotent(test_session_factory):
 async def test_same_order_id_with_other_payload_is_rejected(
     test_session_factory,
 ):
-    restaurant_id, branch_id = await create_catalog(test_session_factory)
+    restaurant_id, branch_id, user_id = await create_catalog(
+        test_session_factory
+    )
     client = FakeRestaurantClient()
 
     def factory() -> UnitOfWork:
@@ -237,11 +242,11 @@ async def test_same_order_id_with_other_payload_is_rejected(
     service = OrderService(factory, client)
     await service.create_order(
         request(restaurant_id, branch_id),
-        "customer@example.com",
+        user_id,
     )
     conflict = await service.create_order(
         request(restaurant_id, branch_id, price=101),
-        "customer@example.com",
+        user_id,
     )
     assert conflict.accepted is False
     assert conflict.reason.code == BusinessErrorCode.ORDER_ID_CONFLICT
@@ -249,7 +254,9 @@ async def test_same_order_id_with_other_payload_is_rejected(
 
 @pytest.mark.asyncio
 async def test_restaurant_rejection_is_stored(test_session_factory):
-    restaurant_id, branch_id = await create_catalog(test_session_factory)
+    restaurant_id, branch_id, user_id = await create_catalog(
+        test_session_factory
+    )
     client = FakeRestaurantClient(
         RestaurantOrderResponse(
             accepted=False,
@@ -266,11 +273,11 @@ async def test_restaurant_rejection_is_stored(test_session_factory):
     service = OrderService(factory, client)
     first = await service.create_order(
         request(restaurant_id, branch_id),
-        "customer@example.com",
+        user_id,
     )
     retry = await service.create_order(
         request(restaurant_id, branch_id),
-        "customer@example.com",
+        user_id,
     )
     assert first.accepted is False
     assert first.order_id is not None
@@ -287,7 +294,9 @@ async def test_restaurant_rejection_is_stored(test_session_factory):
 
 @pytest.mark.asyncio
 async def test_timeout_leaves_recoverable_pending_order(test_session_factory):
-    restaurant_id, branch_id = await create_catalog(test_session_factory)
+    restaurant_id, branch_id, user_id = await create_catalog(
+        test_session_factory
+    )
 
     def factory() -> UnitOfWork:
         return UnitOfWork(test_session_factory)
@@ -296,14 +305,14 @@ async def test_timeout_leaves_recoverable_pending_order(test_session_factory):
         factory, TimeoutRestaurantClient()
     ).create_order(
         request(restaurant_id, branch_id),
-        "customer@example.com",
+        user_id,
     )
     pending = await stored_order(test_session_factory, restaurant_id)
     recovered = await OrderService(
         factory, FakeRestaurantClient()
     ).create_order(
         request(restaurant_id, branch_id),
-        "customer@example.com",
+        user_id,
     )
     assert timed_out.reason.code == BusinessErrorCode.RESTAURANT_TIMEOUT
     assert pending["status"] == "pending"
@@ -321,7 +330,9 @@ async def test_timeout_leaves_recoverable_pending_order(test_session_factory):
 async def test_failed_local_finalize_commit_is_recoverable(
     test_session_factory,
 ):
-    restaurant_id, branch_id = await create_catalog(test_session_factory)
+    restaurant_id, branch_id, user_id = await create_catalog(
+        test_session_factory
+    )
     client = FakeRestaurantClient()
     created = 0
 
@@ -340,7 +351,7 @@ async def test_failed_local_finalize_commit_is_recoverable(
     with pytest.raises(RuntimeError, match="local commit failure"):
         await service.create_order(
             request(restaurant_id, branch_id),
-            "customer@example.com",
+            user_id,
         )
 
     pending = await stored_order(test_session_factory, restaurant_id)
@@ -351,7 +362,7 @@ async def test_failed_local_finalize_commit_is_recoverable(
         lambda: UnitOfWork(test_session_factory), client
     ).create_order(
         request(restaurant_id, branch_id),
-        "customer@example.com",
+        user_id,
     )
     assert recovered.accepted is True
     assert recovered.order_id == pending["id"]
@@ -359,13 +370,15 @@ async def test_failed_local_finalize_commit_is_recoverable(
 
 @pytest.mark.asyncio
 async def test_catalog_rejection_avoids_restaurant_call(test_session_factory):
-    restaurant_id, branch_id = await create_catalog(test_session_factory)
+    restaurant_id, branch_id, user_id = await create_catalog(
+        test_session_factory
+    )
     client = FakeRestaurantClient()
     result = await OrderService(
         lambda: UnitOfWork(test_session_factory), client
     ).create_order(
         request(restaurant_id, branch_id, price=101),
-        "customer@example.com",
+        user_id,
     )
     assert result.accepted is False
     assert result.reason.code == BusinessErrorCode.PRICE_CHANGED
@@ -377,7 +390,7 @@ async def test_catalog_rejection_avoids_restaurant_call(test_session_factory):
 async def test_item_without_branch_price_is_unavailable(
     test_session_factory,
 ):
-    restaurant_id, branch_id = await create_catalog(
+    restaurant_id, branch_id, user_id = await create_catalog(
         test_session_factory,
         price=None,
         is_available=False,
@@ -387,7 +400,7 @@ async def test_item_without_branch_price_is_unavailable(
         lambda: UnitOfWork(test_session_factory), client
     ).create_order(
         request(restaurant_id, branch_id),
-        "customer@example.com",
+        user_id,
     )
     assert result.accepted is False
     assert result.reason.code == BusinessErrorCode.PRODUCT_UNAVAILABLE

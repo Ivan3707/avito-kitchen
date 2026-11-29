@@ -12,6 +12,7 @@ from app.infrastructure.clients.email import EmailClient
 from app.infrastructure.clients.restaurant import RestaurantClient
 from app.infrastructure.database.session import async_session_maker, engine
 from app.infrastructure.unit_of_work import UnitOfWork
+from app.modules.auth.authentication import AuthenticationService
 from app.modules.auth.jwt import JwtTokenService
 from app.modules.auth.login import LoginService
 from app.modules.auth.registration import RegistrationService
@@ -74,6 +75,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 uow_factory, app.state.jwt_token_service, dummy_password_hash
             )
             app.state.session_service = SessionService(
+                uow_factory, app.state.jwt_token_service
+            )
+            app.state.authentication_service = AuthenticationService(
                 uow_factory, app.state.jwt_token_service
             )
             yield

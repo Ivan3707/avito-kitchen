@@ -6,8 +6,8 @@ info:
     HTTP API учебного backend-проекта Avito-Kitchen.
 
     Спецификация описывает текущие маршруты Kitchen API, включая Login,
-    но не будущие контракты Demo Restaurant или Kafka. X-User-Email —
-    временная идентификация покупателя, не механизм аутентификации.
+    но не будущие контракты Demo Restaurant или Kafka. Пользовательские операции
+    с корзиной и заказами требуют access JWT в Authorization: Bearer.
     Межсервисная аутентификация пока не реализована.
 
     API разделён на две части:
@@ -18,7 +18,7 @@ info:
 
     2. Restaurant Integration API — API для интеграции
        ресторанов с Kitchen API:
-       синхронизация каталога и проверка/создание заказов.
+       синхронизация каталога. Межсервисная аутентификация ещё не реализована.
   version: 1.0.0
 
 servers:
@@ -232,13 +232,13 @@ paths:
 
   /api/v1/branches/{branch_id}/cart:
     get:
+      security: [{AccessBearer: []}]
       tags:
         - cart
       summary: Get customer cart
       operationId: getCart
       parameters:
         - $ref: "#/components/parameters/BranchId"
-        - $ref: "#/components/parameters/UserEmail"
       responses:
         "200":
           description: Customer cart
@@ -246,8 +246,11 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CartResponse"
+        "401": {$ref: "#/components/responses/InvalidAccessToken"}
+        "403": {$ref: "#/components/responses/Forbidden"}
         "422":
           $ref: "#/components/responses/ValidationError"
+        "500": {description: Technical failure.}
 
     # ========================================================
     # ADD CART ITEM
@@ -255,13 +258,13 @@ paths:
 
   /api/v1/branches/{branch_id}/cart/items:
     post:
+      security: [{AccessBearer: []}]
       tags:
         - cart
       summary: Add item to cart
       operationId: addCartItem
       parameters:
         - $ref: "#/components/parameters/BranchId"
-        - $ref: "#/components/parameters/UserEmail"
       requestBody:
         required: true
         content:
@@ -275,12 +278,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CartResponse"
+        "401": {$ref: "#/components/responses/InvalidAccessToken"}
+        "403": {$ref: "#/components/responses/Forbidden"}
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/ValidationError"
+        "500": {description: Technical failure.}
 
   # ============================================================
   # UPDATE CART ITEM
@@ -288,6 +294,7 @@ paths:
 
   /api/v1/branches/{branch_id}/cart/items/{menu_item_id}:
     patch:
+      security: [{AccessBearer: []}]
       tags:
         - cart
       summary: Update cart item quantity
@@ -295,7 +302,6 @@ paths:
       parameters:
         - $ref: "#/components/parameters/BranchId"
         - $ref: "#/components/parameters/MenuItemId"
-        - $ref: "#/components/parameters/UserEmail"
       requestBody:
         required: true
         content:
@@ -309,12 +315,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CartResponse"
+        "401": {$ref: "#/components/responses/InvalidAccessToken"}
+        "403": {$ref: "#/components/responses/Forbidden"}
         "404":
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/ValidationError"
+        "500": {description: Technical failure.}
 
     delete:
+      security: [{AccessBearer: []}]
       tags:
         - cart
       summary: Remove item from cart
@@ -322,7 +332,6 @@ paths:
       parameters:
         - $ref: "#/components/parameters/BranchId"
         - $ref: "#/components/parameters/MenuItemId"
-        - $ref: "#/components/parameters/UserEmail"
       responses:
         "200":
           description: Updated cart
@@ -330,10 +339,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CartResponse"
+        "401": {$ref: "#/components/responses/InvalidAccessToken"}
+        "403": {$ref: "#/components/responses/Forbidden"}
         "404":
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/ValidationError"
+        "500": {description: Technical failure.}
 
   # ============================================================
   # CHECKOUT
@@ -341,13 +353,13 @@ paths:
 
   /api/v1/branches/{branch_id}/cart/checkout:
     post:
+      security: [{AccessBearer: []}]
       tags:
         - cart
       summary: Checkout customer cart
       operationId: checkoutCart
       parameters:
         - $ref: "#/components/parameters/BranchId"
-        - $ref: "#/components/parameters/UserEmail"
       requestBody:
         required: true
         content:
@@ -361,8 +373,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CheckoutResponse"
+        "401": {$ref: "#/components/responses/InvalidAccessToken"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
         "422":
           $ref: "#/components/responses/ValidationError"
+        "500": {description: Technical failure.}
 
   # ============================================================
   # RESTAURANT INTEGRATION API
@@ -469,82 +485,45 @@ paths:
               schema:
                 $ref: "#/components/schemas/HTTPValidationError"
 
-  /integration/v1/orders/validate:
-    post:
-      tags:
-        - integration
-      summary: Validate order
-      operationId: validateOrder
-      description: |
-        Validates an order against the current Kitchen API catalog.
-
-        Validation checks:
-        - branch availability;
-        - product existence;
-        - product availability;
-        - product availability in the requested branch;
-        - current product price.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/OrderValidationRequest"
-      responses:
-        "200":
-          description: Order validation result
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/OrderValidationResponse"
-        "422":
-          $ref: "#/components/responses/ValidationError"
-
-  /integration/v1/orders:
-    post:
-      tags:
-        - integration
-      summary: Create order
-      operationId: createOrder
-      description: |
-        Creates an order in the restaurant.
-
-        The order_id identifies one logical order creation operation
-        and is used as an idempotency key.
-
-        Multiple HTTP requests with the same order_id may represent
-        retries of the same logical operation.
-
-        If the same order_id is received with the same request payload,
-        a previously stored final result is returned when available.
-
-        If the same order_id is received with a different request payload,
-        the request is rejected as a business validation result.
-
-        An accepted=false response is returned with HTTP 200.
-        RESTAURANT_TIMEOUT indicates an unknown result, not a confirmed
-        business rejection; retry the original operation with the same order_id.
-        Automatic background recovery is not implemented in this baseline.
-
-        The Kitchen API first validates the requested order against
-        its current catalog and then sends the order to the restaurant.
+  /api/v1/orders:
+    get:
+      tags: [orders]
+      summary: List the authenticated user's orders
+      security: [{AccessBearer: []}]
       parameters:
-        - $ref: "#/components/parameters/UserEmail"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateOrderRequest"
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0, default: 0}}
       responses:
         "200":
-          description: Order creation result
+          description: Orders sorted by created_at and id descending.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/CreateOrderResponse"
-        "422":
-          $ref: "#/components/responses/ValidationError"
+                type: array
+                items: {$ref: "#/components/schemas/OrderSummaryResponse"}
+        "401": {$ref: "#/components/responses/InvalidAccessToken"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+        "500": {description: Technical failure.}
+
+  /api/v1/orders/{order_id}:
+    get:
+      tags: [orders]
+      summary: Get an owned order and its historical item snapshots
+      security: [{AccessBearer: []}]
+      parameters:
+        - {name: order_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: Owned order detail.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/OrderDetailResponse"}
+        "401": {$ref: "#/components/responses/InvalidAccessToken"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+        "500": {description: Technical failure.}
 
 # ==============================================================
 # COMPONENTS
@@ -552,6 +531,10 @@ paths:
 
 components:
   securitySchemes:
+    AccessBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
     RefreshCookie:
       type: apiKey
       in: cookie
@@ -588,20 +571,24 @@ components:
         type: string
         format: uuid
 
-    UserEmail:
-      name: X-User-Email
-      in: header
-      required: true
-      description: Temporary customer identifier; not proof of identity or authentication.
-      schema:
-        type: string
-        minLength: 1
-
   # ============================================================
   # COMMON SCHEMAS
   # ============================================================
 
   responses:
+    InvalidAccessToken:
+      description: Invalid access token; WWW-Authenticate is Bearer.
+      headers:
+        WWW-Authenticate: {schema: {type: string, const: Bearer}}
+        Cache-Control: {schema: {type: string, const: no-store}}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorResponse"}
+    Forbidden:
+      description: Authenticated principal lacks the required permission.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorResponse"}
     NotFound:
       description: Requested resource not found.
       content:
@@ -622,6 +609,39 @@ components:
             $ref: "#/components/schemas/HTTPValidationError"
 
   schemas:
+
+    OrderSummaryResponse:
+      type: object
+      required: [id, restaurant_id, branch_id, status, total_price, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        restaurant_id: {type: string, format: uuid}
+        branch_id: {type: string, format: uuid}
+        status: {type: string, enum: [pending, confirmed, rejected]}
+        total_price: {type: integer, minimum: 0, description: Historical total in kopecks.}
+        created_at: {type: string, format: date-time}
+
+    OrderHistoryItemResponse:
+      type: object
+      required: [menu_item_id, product_name, unit_price, quantity]
+      properties:
+        menu_item_id: {type: string, format: uuid}
+        product_name: {type: string}
+        unit_price: {type: integer, minimum: 1}
+        quantity: {type: integer, minimum: 1}
+
+    OrderDetailResponse:
+      allOf:
+        - {$ref: "#/components/schemas/OrderSummaryResponse"}
+        - type: object
+          required: [updated_at, items, reason]
+          properties:
+            updated_at: {type: string, format: date-time}
+            items: {type: array, items: {$ref: "#/components/schemas/OrderHistoryItemResponse"}}
+            reason:
+              anyOf:
+                - {$ref: "#/components/schemas/ValidationIssue"}
+                - {type: "null"}
 
     LoginRequest:
       type: object

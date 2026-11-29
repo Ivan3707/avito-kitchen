@@ -111,15 +111,17 @@ Kitchen вычисляет SHA-256 канонического бизнес-со�
 | PATCH | `/api/v1/branches/{branch_id}/cart/items/{menu_item_id}` | Изменение количества |
 | DELETE | `/api/v1/branches/{branch_id}/cart/items/{menu_item_id}` | Удаление товара |
 | POST | `/api/v1/branches/{branch_id}/cart/checkout` | Оформление заказа |
+| GET | `/api/v1/orders` | История заказов текущего пользователя (`limit=1..100`, `offset>=0`) |
+| GET | `/api/v1/orders/{order_id}` | Детали собственного заказа и сохранённые позиции |
 
-Идентификаторы филиалов и товаров для клиентских маршрутов берутся из ответов Kitchen API. Для операций с корзиной пока используется заголовок `X-User-Email`. Это временная идентификация учебного MVP, **не механизм безопасной аутентификации**.
+Идентификаторы филиалов и товаров берутся из ответов Kitchen API. Каталог публичен. Для корзины, checkout и истории заказов нужен `Authorization: Bearer <access_token>`; Kitchen проверяет JWT и актуальное состояние пользователя. Роли `customer` и `admin` имеют права `cart:read`, `cart:write`, `orders:create`, `orders:read` только для собственных ресурсов. Доступа к чужим ресурсам нет даже у `admin`. Защищённые ответы содержат `Cache-Control: no-store`. После Logout ранее выданный access JWT может оставаться действительным до своего `exp` (не более 15 минут), если пользователь по-прежнему активен, подтверждён и его роль не изменилась.
 
 Пример добавления товара (UUID необходимо заменить реальными идентификаторами):
 
 ```http
 POST /api/v1/branches/{branch_id}/cart/items
 Content-Type: application/json
-X-User-Email: customer@example.com
+Authorization: Bearer <access_token>
 
 {
   "menu_item_id": "00000000-0000-0000-0000-000000000000",
@@ -142,8 +144,8 @@ X-User-Email: customer@example.com
 | Метод | Путь | Назначение |
 |---|---|---|
 | POST | `/integration/v1/sync` | Приём полного snapshot v3 от Restaurant |
-| POST | `/integration/v1/orders/validate` | Проверка заказа по каталогу Kitchen без создания заказа |
-| POST | `/integration/v1/orders` | Координация создания заказа с обращением к Restaurant |
+
+Создание заказа доступно через защищённый checkout. Маршруты Kitchen `/integration/v1/orders` и `/integration/v1/orders/validate` удалены; внутренние методы координации заказа сохранены. Аутентификация межсервисного `/integration/v1/sync` относится к следующему этапу.
 
 ### Demo Restaurant API
 

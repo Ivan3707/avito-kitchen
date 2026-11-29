@@ -3,6 +3,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import (
     CheckConstraint,
     ForeignKey,
+    Index,
     Integer,
     String,
     UniqueConstraint,
@@ -204,3 +205,11 @@ class Order(TimestampMixin, Base):
         self.rejection_menu_item_external_id = menu_item_external_id
         self.rejection_old_price = old_price
         self.rejection_current_price = current_price
+
+
+Index(
+    "ix_orders_user_created_id",
+    Order.user_id,
+    Order.created_at.desc(),
+    Order.id.desc(),
+)

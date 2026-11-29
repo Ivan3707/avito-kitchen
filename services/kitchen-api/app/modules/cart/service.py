@@ -16,48 +16,36 @@ class CartService:
     def __init__(self, uow_factory: UowFactory) -> None:
         self.uow_factory = uow_factory
 
-    async def get_cart_by_email(
-        self, user_email: str, branch_id: UUID
+    async def get_cart_for_user(
+        self, user_id: UUID, branch_id: UUID
     ) -> CartResponse:
         async with self.uow_factory() as uow:
-            user = await uow.users.users.get_by_email(user_email)
-            if user is None:
-                return CartResponse(id=None, branch_id=branch_id, items=[])
-            return await self.get_cart(uow, user.id, branch_id)
+            return await self.get_cart(uow, user_id, branch_id)
 
-    async def add_item_by_email(
-        self, user_email: str, branch_id: UUID, request: AddCartItemRequest
+    async def add_item_for_user(
+        self, user_id: UUID, branch_id: UUID, request: AddCartItemRequest
     ) -> CartResponse:
         async with self.uow_factory() as uow:
-            user = await uow.users.users.get_by_email(user_email)
-            if user is None:
-                raise ResourceNotFoundError("User not found")
-            return await self.add_item(uow, user.id, branch_id, request)
+            return await self.add_item(uow, user_id, branch_id, request)
 
-    async def update_item_by_email(
+    async def update_item_for_user(
         self,
-        user_email: str,
+        user_id: UUID,
         branch_id: UUID,
         menu_item_id: UUID,
         request: UpdateCartItemRequest,
     ) -> CartResponse:
         async with self.uow_factory() as uow:
-            user = await uow.users.users.get_by_email(user_email)
-            if user is None:
-                raise ResourceNotFoundError("User not found")
             return await self.update_item(
-                uow, user.id, branch_id, menu_item_id, request
+                uow, user_id, branch_id, menu_item_id, request
             )
 
-    async def remove_item_by_email(
-        self, user_email: str, branch_id: UUID, menu_item_id: UUID
+    async def remove_item_for_user(
+        self, user_id: UUID, branch_id: UUID, menu_item_id: UUID
     ) -> CartResponse:
         async with self.uow_factory() as uow:
-            user = await uow.users.users.get_by_email(user_email)
-            if user is None:
-                raise ResourceNotFoundError("User not found")
             return await self.remove_item(
-                uow, user.id, branch_id, menu_item_id
+                uow, user_id, branch_id, menu_item_id
             )
 
     async def remove_ordered_quantities(

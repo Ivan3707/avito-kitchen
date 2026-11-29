@@ -1,9 +1,45 @@
+from collections.abc import Callable
 from hashlib import sha256
 
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.config import settings
+from app.core.dependencies import get_authentication_service
 from app.core.errors import RateLimitExceeded
+from app.modules.auth.authentication import AuthenticationService
+from app.modules.auth.errors import InvalidAccessTokenError
+from app.modules.auth.permissions import Permission, has_permission
+from app.modules.auth.principal import Principal
+
+bearer_scheme = HTTPBearer(auto_error=False, scheme_name="AccessBearer")
+
+
+async def get_current_principal(
+    request: Request,
+    credential: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    service: AuthenticationService = Depends(get_authentication_service),
+) -> Principal:
+    headers = request.headers.getlist("authorization")
+    if (
+        len(headers) != 1
+        or credential is None
+        or credential.scheme.lower() != "bearer"
+        or not credential.credentials
+    ):
+        raise InvalidAccessTokenError("Invalid access token")
+    return await service.authenticate(credential.credentials)
+
+
+def require_permission(permission: Permission) -> Callable:
+    async def check(
+        principal: Principal = Depends(get_current_principal),
+    ) -> Principal:
+        if not has_permission(principal, permission):
+            raise HTTPException(status_code=403, detail="Forbidden")
+        return principal
+
+    return check
 
 
 async def _enforce_rate_limit(

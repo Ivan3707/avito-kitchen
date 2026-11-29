@@ -19,6 +19,9 @@ from app.modules.orders.schemas import (
     BusinessErrorCode,
     CreateOrderRequest,
     CreateOrderResponse,
+    OrderDetailResponse,
+    OrderHistoryItemResponse,
+    OrderSummaryResponse,
     OrderValidationRequest,
     OrderValidationResponse,
     ValidationIssue,
@@ -33,6 +36,62 @@ class OrderService:
     ) -> None:
         self.uow_factory = uow_factory
         self.restaurant_client = restaurant_client
+
+    async def list_orders(
+        self, user_id: UUID, limit: int, offset: int
+    ) -> list[OrderSummaryResponse]:
+        async with self.uow_factory() as uow:
+            orders = await uow.orders.orders.list_by_user(
+                user_id, limit, offset
+            )
+            return [self._summary(order) for order in orders]
+
+    async def get_order_detail(
+        self, order_id: UUID, user_id: UUID
+    ) -> OrderDetailResponse:
+        async with self.uow_factory() as uow:
+            order = await uow.orders.orders.get_by_id_and_user(
+                order_id, user_id
+            )
+            if order is None:
+                raise ResourceNotFoundError("Order not found")
+            summary = self._summary(order)
+            reason = None
+            if order.status == "rejected":
+                reason = ValidationIssue(
+                    code=BusinessErrorCode(order.rejection_code),
+                    message=order.rejection_message,
+                    menu_item_external_id=order.rejection_menu_item_external_id,
+                    old_price=order.rejection_old_price,
+                    current_price=order.rejection_current_price,
+                )
+            return OrderDetailResponse(
+                **summary.model_dump(),
+                updated_at=order.updated_at,
+                items=[
+                    OrderHistoryItemResponse(
+                        menu_item_id=item.menu_item_id,
+                        product_name=item.product_name,
+                        unit_price=item.unit_price,
+                        quantity=item.quantity,
+                    )
+                    for item in order.items
+                ],
+                reason=reason,
+            )
+
+    @staticmethod
+    def _summary(order: Order) -> OrderSummaryResponse:
+        return OrderSummaryResponse(
+            id=order.id,
+            restaurant_id=order.restaurant_id,
+            branch_id=order.branch_id,
+            status=order.status,
+            total_price=sum(
+                item.unit_price * item.quantity for item in order.items
+            ),
+            created_at=order.created_at,
+        )
 
     async def validate(
         self, request: OrderValidationRequest
@@ -132,7 +191,7 @@ class OrderService:
     async def create_order(
         self,
         request: CreateOrderRequest,
-        user_email: str,
+        user_id: UUID,
     ) -> CreateOrderResponse:
         request_hash = self._calculate_request_hash(request)
         async with self.uow_factory() as uow:
@@ -144,10 +203,6 @@ class OrderService:
                     BusinessErrorCode.BRANCH_UNAVAILABLE,
                     "Restaurant or branch is unavailable",
                 )
-            user = await uow.users.users.get_by_email(user_email)
-            if user is None:
-                raise ResourceNotFoundError("User not found")
-            user_id = user.id
             await uow.orders.orders.lock_external_id(
                 restaurant.id, request.order_id
             )
@@ -198,7 +253,7 @@ class OrderService:
                     )
                 order = uow.orders.orders.add(
                     Order.create_pending(
-                        user_id=user.id,
+                        user_id=user_id,
                         restaurant_id=restaurant.id,
                         branch_id=branch.id,
                         external_order_id=request.order_id,

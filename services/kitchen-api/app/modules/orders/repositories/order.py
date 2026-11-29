@@ -10,6 +10,29 @@ from app.modules.orders.models.order import Order
 class OrderRepository(BaseRepository[Order]):
     model = Order
 
+    async def list_by_user(
+        self, user_id: UUID, limit: int, offset: int
+    ) -> list[Order]:
+        result = await self.session.execute(
+            select(Order)
+            .options(selectinload(Order.items))
+            .where(Order.user_id == user_id)
+            .order_by(Order.created_at.desc(), Order.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(result.scalars().all())
+
+    async def get_by_id_and_user(
+        self, order_id: UUID, user_id: UUID
+    ) -> Order | None:
+        result = await self.session.execute(
+            select(Order)
+            .options(selectinload(Order.items))
+            .where(Order.id == order_id, Order.user_id == user_id)
+        )
+        return result.scalar_one_or_none()
+
     async def get_with_items(self, order_id: UUID) -> Order | None:
         result = await self.session.execute(
             select(self.model)

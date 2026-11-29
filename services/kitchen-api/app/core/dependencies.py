@@ -1,5 +1,6 @@
 from fastapi import Request
 
+from app.modules.auth.authentication import AuthenticationService
 from app.modules.auth.jwt import JwtTokenService
 from app.modules.auth.login import LoginService
 from app.modules.auth.registration import RegistrationService
@@ -45,3 +46,7 @@ def get_login_service(request: Request) -> LoginService:
 
 def get_session_service(request: Request) -> SessionService:
     return request.app.state.session_service
+
+
+def get_authentication_service(request: Request) -> AuthenticationService:
+    return request.app.state.authentication_service
