@@ -4,16 +4,11 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from argon2.exceptions import Argon2Error, InvalidHashError
-from asyncpg.exceptions import (
-    InterfaceError,
-    InternalClientError,
-    PostgresError,
-)
-from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.security.email import normalize_email
 from app.core.security.passwords import verify_password
 from app.infrastructure.unit_of_work import UowFactory
+from app.modules.auth.database_errors import DATABASE_ERRORS
 from app.modules.auth.errors import (
     AuthTechnicalError,
     InvalidCredentialsError,
@@ -29,14 +24,6 @@ from app.modules.auth.refresh_tokens import (
 from app.modules.users.models.user import UserRole
 
 SESSION_TTL = timedelta(days=14)
-DATABASE_ERRORS = (
-    SQLAlchemyError,
-    PostgresError,
-    InterfaceError,
-    InternalClientError,
-    OSError,
-    TimeoutError,
-)
 logger = logging.getLogger(__name__)
 
 

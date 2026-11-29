@@ -5,13 +5,13 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from app.infrastructure.unit_of_work import UowFactory
+from app.modules.auth.database_errors import DATABASE_ERRORS
 from app.modules.auth.errors import (
     AuthTechnicalError,
     InvalidRefreshTokenError,
     TokenIssuanceError,
 )
 from app.modules.auth.jwt import JwtTokenService
-from app.modules.auth.login import DATABASE_ERRORS
 from app.modules.auth.models.refresh_token import RefreshToken
 from app.modules.auth.models.user_session import UserSession
 from app.modules.auth.refresh_tokens import (

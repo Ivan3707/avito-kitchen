@@ -1,6 +1,8 @@
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
 from app.core.dependencies import (
@@ -12,7 +14,7 @@ from app.core.dependencies import (
 from app.core.errors import ResourceNotFoundError
 from app.main import app
 from app.modules.auth.errors import AuthTechnicalError, InvalidAccessTokenError
-from app.modules.auth.permissions import ROLE_PERMISSIONS
+from app.modules.auth.permissions import ROLE_PERMISSIONS, Permission
 from app.modules.auth.principal import Principal
 from app.modules.cart.schemas import CartResponse
 from app.modules.users.models.user import UserRole
@@ -266,6 +268,28 @@ def test_order_detail_404_is_neutral():
         app.dependency_overrides.clear()
 
 
+def test_huge_offset_returns_empty_history_without_query():
+    configure()
+    from app.modules.orders.service import OrderService
+
+    def forbidden():
+        raise AssertionError("unrepresentable offset must not reach SQL")
+
+    app.dependency_overrides[get_order_service] = lambda: OrderService(
+        forbidden, None
+    )
+    try:
+        with TestClient(app) as client:
+            response = client.get(
+                f"/api/v1/orders?offset={10**100}",
+                headers={"Authorization": "Bearer synthetic"},
+            )
+        assert response.status_code == 200
+        assert response.json() == []
+    finally:
+        app.dependency_overrides.clear()
+
+
 @pytest.mark.parametrize(
     "method,path",
     [
@@ -304,3 +328,132 @@ def test_openapi_bearer_on_protected_routes_only():
                 "/menu"
             ):
                 assert not operation.get("security")
+
+
+@pytest.mark.parametrize(
+    "method,path,required",
+    [
+        ("GET", f"/api/v1/branches/{BRANCH}/cart", Permission.CART_READ),
+        (
+            "POST",
+            f"/api/v1/branches/{BRANCH}/cart/items",
+            Permission.CART_WRITE,
+        ),
+        (
+            "PATCH",
+            f"/api/v1/branches/{BRANCH}/cart/items/{uuid4()}",
+            Permission.CART_WRITE,
+        ),
+        (
+            "DELETE",
+            f"/api/v1/branches/{BRANCH}/cart/items/{uuid4()}",
+            Permission.CART_WRITE,
+        ),
+        (
+            "POST",
+            f"/api/v1/branches/{BRANCH}/cart/checkout",
+            Permission.ORDER_CREATE,
+        ),
+        ("GET", "/api/v1/orders", Permission.ORDER_READ),
+        ("GET", f"/api/v1/orders/{uuid4()}", Permission.ORDER_READ),
+    ],
+)
+def test_route_requires_its_specific_permission_even_for_admin(
+    monkeypatch, method, path, required
+):
+    monkeypatch.setitem(
+        ROLE_PERMISSIONS,
+        UserRole.ADMIN,
+        frozenset(
+            {
+                Permission.CART_READ,
+                Permission.CART_WRITE,
+                Permission.ORDER_CREATE,
+                Permission.ORDER_READ,
+            }
+            - {required}
+        ),
+    )
+    auth, cart, order = configure(FakeAuth(role=UserRole.ADMIN))
+    try:
+        with TestClient(app) as client:
+            response = client.request(
+                method,
+                path,
+                json={},
+                headers={"Authorization": "Bearer synthetic"},
+            )
+        assert response.status_code == 403
+        assert response.json() == {"detail": "Forbidden"}
+        assert response.headers["Cache-Control"] == "no-store"
+        assert auth.calls == ["synthetic"]
+        assert cart.calls == order.calls == []
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_static_and_generated_openapi_agree_for_protected_api():
+    static_path = (
+        Path(__file__).resolve().parents[4]
+        / "contracts/openapi/kitchen-api.yaml"
+    )
+    static = yaml.safe_load(static_path.read_text(encoding="utf-8"))
+    generated = app.openapi()
+    assert set(static["paths"]) == set(generated["paths"])
+    for path in (
+        "/api/v1/auth/register",
+        "/api/v1/auth/verify-email",
+        "/api/v1/auth/resend-verification",
+    ):
+        assert set(static["paths"][path]["post"]["responses"]) == set(
+            generated["paths"][path]["post"]["responses"]
+        )
+    for path, methods in generated["paths"].items():
+        if not (path.startswith("/api/v1/orders") or "/cart" in path):
+            continue
+        for method, operation in methods.items():
+            documented = static["paths"][path][method]
+            assert (
+                documented["security"]
+                == operation["security"]
+                == [{"AccessBearer": []}]
+            )
+            assert set(documented["responses"]) == set(operation["responses"])
+            for status, response in operation["responses"].items():
+                static_response = documented["responses"][status]
+                if "$ref" in static_response:
+                    static_response = static["components"]["responses"][
+                        static_response["$ref"].rsplit("/", 1)[-1]
+                    ]
+                assert (
+                    static_response["headers"]["Cache-Control"]["schema"][
+                        "const"
+                    ]
+                    == "no-store"
+                )
+                assert (
+                    response["headers"]["Cache-Control"]["schema"]["const"]
+                    == "no-store"
+                )
+                if status == "401":
+                    assert (
+                        static_response["headers"]["WWW-Authenticate"][
+                            "schema"
+                        ]["const"]
+                        == "Bearer"
+                    )
+                    assert (
+                        response["headers"]["WWW-Authenticate"]["schema"][
+                            "const"
+                        ]
+                        == "Bearer"
+                    )
+    assert static["components"]["schemas"]["OrderSummaryResponse"][
+        "properties"
+    ]["status"]["enum"] == ["pending", "confirmed", "rejected"]
+    assert (
+        static["components"]["schemas"]["OrderHistoryItemResponse"][
+            "properties"
+        ]["quantity"]["minimum"]
+        == 1
+    )

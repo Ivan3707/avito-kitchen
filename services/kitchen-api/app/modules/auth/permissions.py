@@ -11,7 +11,14 @@ class Permission(StrEnum):
     ORDER_READ = "orders:read"
 
 
-_USER_PERMISSIONS = frozenset(Permission)
+_USER_PERMISSIONS = frozenset(
+    {
+        Permission.CART_READ,
+        Permission.CART_WRITE,
+        Permission.ORDER_CREATE,
+        Permission.ORDER_READ,
+    }
+)
 ROLE_PERMISSIONS: dict[UserRole, frozenset[Permission]] = {
     UserRole.CUSTOMER: _USER_PERMISSIONS,
     UserRole.ADMIN: _USER_PERMISSIONS,

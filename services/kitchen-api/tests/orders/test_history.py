@@ -3,9 +3,12 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.dialects.postgresql.asyncpg import dialect as AsyncpgDialect
 
 from app.core.errors import ResourceNotFoundError
+from app.modules.orders.models.order import Order
 from app.modules.orders.repositories.order import OrderRepository
 from app.modules.orders.schemas import BusinessErrorCode
 from app.modules.orders.service import OrderService
@@ -110,6 +113,21 @@ async def test_missing_and_foreign_detail_have_same_error():
     for order_id in (saved.id, uuid4()):
         with pytest.raises(ResourceNotFoundError, match="Order not found"):
             await service.get_order_detail(order_id, user_id)
+
+
+@pytest.mark.parametrize("offset", [2**63, 10**100])
+async def test_unrepresentable_offset_is_empty_without_database_call(offset):
+    def forbidden():
+        raise AssertionError("unrepresentable offset must not reach SQL")
+
+    service = OrderService(forbidden, None)
+    assert await service.list_orders(uuid4(), 20, offset) == []
+
+
+async def test_asyncpg_offset_uses_bigint_parameter():
+    statement = select(Order).limit(20).offset(2**31)
+    sql = str(statement.compile(dialect=AsyncpgDialect()))
+    assert "OFFSET $2::BIGINT" in sql
 
 
 class CapturingSession:

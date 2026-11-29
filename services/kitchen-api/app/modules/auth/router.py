@@ -183,6 +183,11 @@ async def logout_all(
     response_model=MessageResponse,
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(_limit_registration)],
+    responses={
+        422: {"description": "Invalid request"},
+        429: {"description": "Rate limited"},
+        500: {"description": "Technical failure"},
+    },
 )
 async def register(
     body: RegistrationRequest,
@@ -198,6 +203,12 @@ async def register(
     "/verify-email",
     response_model=MessageResponse,
     dependencies=[Depends(_limit_verification)],
+    responses={
+        400: {"description": "Invalid or expired verification token"},
+        422: {"description": "Invalid request"},
+        429: {"description": "Rate limited"},
+        500: {"description": "Technical failure"},
+    },
 )
 async def verify_email(
     body: VerifyEmailRequest,
@@ -212,6 +223,11 @@ async def verify_email(
     response_model=MessageResponse,
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(_limit_resend)],
+    responses={
+        422: {"description": "Invalid request"},
+        429: {"description": "Rate limited"},
+        500: {"description": "Technical failure"},
+    },
 )
 async def resend_verification(
     body: ResendVerificationRequest,

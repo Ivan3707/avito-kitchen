@@ -1,5 +1,6 @@
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
@@ -169,16 +170,16 @@ class OrderSummaryResponse(BaseModel):
     id: UUID
     restaurant_id: UUID
     branch_id: UUID
-    status: str
-    total_price: int
+    status: Literal["pending", "confirmed", "rejected"]
+    total_price: int = Field(ge=0)
     created_at: datetime
 
 
 class OrderHistoryItemResponse(BaseModel):
     menu_item_id: UUID
-    product_name: str
-    unit_price: int
-    quantity: int
+    product_name: NonEmptyString
+    unit_price: int = Field(gt=0)
+    quantity: int = Field(ge=1)
 
 
 class OrderDetailResponse(OrderSummaryResponse):

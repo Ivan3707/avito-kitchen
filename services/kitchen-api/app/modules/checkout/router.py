@@ -6,6 +6,10 @@ from app.core.dependencies import get_checkout_service
 from app.modules.auth.dependencies import require_permission
 from app.modules.auth.permissions import Permission
 from app.modules.auth.principal import Principal
+from app.modules.auth.protected_responses import (
+    NOT_FOUND_RESPONSE,
+    PROTECTED_RESPONSES,
+)
 from app.modules.checkout.schemas import CheckoutRequest, CheckoutResponse
 from app.modules.checkout.service import CheckoutService
 
@@ -13,7 +17,9 @@ router = APIRouter(prefix="/api/v1", tags=["cart"])
 
 
 @router.post(
-    "/branches/{branch_id}/cart/checkout", response_model=CheckoutResponse
+    "/branches/{branch_id}/cart/checkout",
+    response_model=CheckoutResponse,
+    responses={**PROTECTED_RESPONSES, **NOT_FOUND_RESPONSE},
 )
 async def checkout_cart(
     branch_id: UUID,

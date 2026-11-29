@@ -40,6 +40,8 @@ class OrderService:
     async def list_orders(
         self, user_id: UUID, limit: int, offset: int
     ) -> list[OrderSummaryResponse]:
+        if offset > 2**63 - 1:
+            return []
         async with self.uow_factory() as uow:
             orders = await uow.orders.orders.list_by_user(
                 user_id, limit, offset

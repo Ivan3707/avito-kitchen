@@ -1,9 +1,11 @@
 from collections.abc import AsyncIterator
+from types import SimpleNamespace
 
 import pytest
 import pytest_asyncio
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from httpx import ASGITransport, AsyncClient
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import (
@@ -15,9 +17,12 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
+from app.core.lifespan import lifespan
 from app.infrastructure.database import models  # noqa: F401
 from app.infrastructure.database.base import Base
 from app.infrastructure.unit_of_work import UnitOfWork
+from app.main import app
+from app.modules.orders.schemas import RestaurantOrderResponse
 
 
 @pytest.fixture(scope="session")
@@ -110,3 +115,57 @@ async def uow(
 ) -> AsyncIterator[UnitOfWork]:
     async with UnitOfWork(test_session_factory) as unit_of_work:
         yield unit_of_work
+
+
+@pytest_asyncio.fixture
+async def protected_app_client(test_session_factory, configured_jwt_keys):
+    def factory():
+        return UnitOfWork(test_session_factory)
+
+    class RestaurantGateway:
+        def __init__(self):
+            self.calls = []
+            self.result = None
+
+        async def create_order(self, command):
+            self.calls.append(command)
+            if isinstance(self.result, Exception):
+                raise self.result
+            return self.result or RestaurantOrderResponse(
+                accepted=True,
+                restaurant_order_id=f"restaurant-{command.order_id}",
+            )
+
+    restaurant = RestaurantGateway()
+    async with lifespan(app):
+        services = [
+            app.state.authentication_service,
+            app.state.cart_service,
+            app.state.order_service,
+            app.state.checkout_service,
+            app.state.session_service,
+        ]
+        original_factories = [service.uow_factory for service in services]
+        original_restaurant = app.state.order_service.restaurant_client
+        for service in services:
+            service.uow_factory = factory
+        app.state.order_service.restaurant_client = restaurant
+        try:
+            async with AsyncClient(
+                transport=ASGITransport(app=app),
+                base_url="http://127.0.0.1:8000",
+            ) as client:
+                yield SimpleNamespace(
+                    client=client,
+                    factory=factory,
+                    jwt=app.state.jwt_token_service,
+                    restaurant=restaurant,
+                    order_service=app.state.order_service,
+                )
+        finally:
+            app.dependency_overrides.clear()
+            for service, old_factory in zip(
+                services, original_factories, strict=True
+            ):
+                service.uow_factory = old_factory
+            app.state.order_service.restaurant_client = original_restaurant

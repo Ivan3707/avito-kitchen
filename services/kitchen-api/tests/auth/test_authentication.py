@@ -154,7 +154,14 @@ async def test_cancellation_propagates():
 
 
 async def test_rbac_is_explicit_and_denies_unknown_role():
-    expected = frozenset(Permission)
+    expected = frozenset(
+        {
+            Permission.CART_READ,
+            Permission.CART_WRITE,
+            Permission.ORDER_CREATE,
+            Permission.ORDER_READ,
+        }
+    )
     assert ROLE_PERMISSIONS == {
         UserRole.CUSTOMER: expected,
         UserRole.ADMIN: expected,
