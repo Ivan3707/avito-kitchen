@@ -1,94 +1,22 @@
-# Kitchen API Instructions
+# Kitchen API — Coding Agent Instructions
 
-The repository-level `AGENTS.md` applies here. This file adds Kitchen API
-specifics. Follow the relevant BR, INV, AR and NFR in
-`docs/product/REQUIREMENTS.md` (repository-relative path).
+The repository-level `AGENTS.md` applies in full. This file adds Kitchen-specific rules, not additional permissions. Read the applicable BR/INV/NFR in `docs/product/REQUIREMENTS.md` and AR in `docs/architecture/ARCHITECTURE.md` (repository-relative paths). Use the actual source tree, including reorganized auth packages; never assume old flat file paths.
 
-## Module boundaries
+## Ownership and module boundaries
 
-The target modules under `app/modules/` are:
+- `catalog` owns the local projection; `catalog/sync` owns snapshot application. `cart` owns Cart/CartItem; `orders` owns Order/OrderItem; `users` owns accounts/customer data; `auth` owns authentication, tokens and sessions; `checkout` coordinates without own persistence unless separately approved. Follow the dependency matrix in AR-DEP.
+- Business dependencies differ from technical ORM relationships, infrastructure, composition-root wiring and access guards. Read other modules through agreed interfaces, write through owners. Keep routers/schemas and repositories with the owning modules; grouped UoW and HTTP adapters in service infrastructure, lifecycle/config/DI in core/application entry points.
+- Cart and Order are aggregate roots; mutate children through roots and public aggregate repositories. Do not reintroduce independent item writes or bypass invariants.
 
-| Module | Responsibility |
-|---|---|
-| `catalog` | Local catalog projection; restaurants, branches, menu and availability |
-| `catalog/sync` | Atomic snapshot application, revisions, checksum and deduplication |
-| `cart` | Cart and its items |
-| `orders` | Kitchen order and its items; coordination with Restaurant |
-| `checkout` | Coordination of checkout across owning modules |
-| `users` | User accounts and customer data |
-| `auth` | Authentication, tokens and sessions |
+## Invariants and security
 
-Allowed business dependencies (AR-DEP):
-
-| Module | May depend on |
-|---|---|
-| `checkout` | `cart`, `orders`, `catalog`, `users` |
-| `cart` | `catalog`, `users` |
-| `orders` | `catalog`, `users` |
-| `auth` | `users` |
-| `catalog`, `users` | No other business modules |
-
-These are business dependencies, not a prohibition on technical ORM
-relationships, shared infrastructure or composition-root wiring.
-Use agreed interfaces; do not bypass the owning module's write operations.
-Checkout does not own cart, order or user data. Do not add its own persistence
-without a separately approved need.
-
-Keep shared database machinery, base repositories, grouped Unit of Work and
-Restaurant HTTP adapters in service infrastructure. Keep configuration,
-composition and resource lifecycle in core/application entry points.
-The target layout applies according to the assigned refactoring stage;
-inspect actual paths before editing rather than assuming migration is complete.
-
-## Invariants and contracts
-
-- Kitchen owns customer accounts, carts and its local order records.
-  Restaurant is authoritative for the source catalog, order acceptance and
-  business statuses. Do not invent a Restaurant decision.
-- Preserve cart ownership, the one-cart-per-customer-and-branch rule and
-  separation of items by branch.
-- Cart and Order are aggregate roots. Once their domain refactoring is
-  complete, mutate children through their roots and public aggregate
-  repositories. Do not prematurely remove transitional item repositories.
-- Preserve order identity, idempotency, historical order data and the
-  distinction between rejection and an unknown or pending result.
-- Preserve atomic snapshot application, deduplication, revision ordering and
-  stale-update protection, including existing concurrency guarantees.
-- Keep transaction boundaries explicit and external HTTP calls outside open
-  database transactions. Do not issue application SQL from routers or domain
-  models; use repositories and Unit of Work for persistence.
-- Compare relevant approved requirements with actual models, migrations,
-  services, contracts and tests. Do not implement unrelated gaps merely
-  because the target requirements describe them.
-- Coordinate changes to SQLAlchemy models, migrations, schemas and HTTP
-  contracts. Do not change one representation in isolation.
-
-## Identity and access
-
-- Keep account ownership in `users` and authentication/session management
-  in `auth`, according to AR-MOD and BR-IDENTITY.
-- Preserve approved password hashing, token security and account verification
-  rules. Do not expose passwords, stored credential hashes, private keys or
-  tokens in logs or unintended API responses. Deliver tokens only through
-  the explicitly approved authentication contract.
-- Apply authentication, authorization and resource ownership checks where
-  required. Do not trust caller-supplied identity headers as proof of identity.
-- Preserve already implemented security protections when moving code.
-  Do not implement new authentication features or change token semantics
-  unless the assigned task authorizes them.
+- Kitchen owns local user, cart and order records; Restaurant is authoritative for source catalog, acceptance and business statuses. Do not invent a Restaurant decision. Preserve one cart per customer/branch, separation by branch, idempotency, historical order data and distinction between rejection and pending/unknown result. Preserve atomic snapshot application, revision ordering, checksum, deduplication and concurrency guarantees.
+- Respect AR-UOW: application services own transactions, nested operations share active UoW when required, external HTTP outside open transactions; no application SQL from routers/domain models.
+- Keep user identity in `users` and auth/session mechanisms in `auth`. Protect password hashes, JWT private keys, credentials and tokens; deliver tokens only by approved contracts. Do not trust caller-supplied identity headers or IDs. Enforce authentication, permission and ownership; role admin alone does not grant another user's data. Preserve public catalog and approved access/session behavior. Do not add password reset or change token semantics without a separately approved task.
+- Coordinate changes to models, migrations, schemas and HTTP contracts. Report out-of-scope gaps rather than implementing them because target requirements mention them.
 
 ## Verification
 
-- Run `uv run ruff check .`, applicable formatting checks and
-  `uv run pytest ...` from `services/kitchen-api`.
-- Tests use database fixtures that can create and drop schema objects.
-  Inspect the actual fixture/configuration path (currently `.env.test` and
-  `test_database_url`); verify the resolved URL and any overrides point to
-  a dedicated disposable test database before running those tests.
-  Do not run them when isolation is uncertain.
-- When moving ORM models, verify registration, relationships, Alembic
-  `target_metadata` and historical migration imports. Review changes for
-  unintended schema drift, locking, compatibility and data preservation.
-- When touching cart, order or sync flows, verify applicable ownership,
-  idempotency, transaction, concurrency and contract scenarios.
-- Execute migration verification only against a verified safe disposable target.
+Only the explicitly authorized checks in root AGENTS apply. Run authorized `uv run ruff check .`, formatting and isolated unit checks from `services/kitchen-api`. Inspect actual pytest configuration, registered markers and fixtures; test collection/selection may have side effects. Do not run database/integration tests or migrations without separate explicit authorization. When specifically authorized, verify resolved `.env.test`/`test_database_url`/`TEST_DATABASE_URL` and `DATABASE_URL` plus overrides point to a dedicated disposable PostgreSQL; fixtures can create/drop schema objects. If uncertain, do not run.
+
+For moved ORM or Auth code, statically inspect imports, registration, relationships, Alembic target_metadata, historical migration imports, DI wiring, route registration, error semantics and unintended schema drift. Add or maintain relevant unit, integration/contract and regression tests for ownership, auth, idempotency, transactions, concurrency and sync; delegate infrastructure execution unless explicitly authorized. Use applicable Skills and report unverified runtime behavior. Never change tests to hide regressions.

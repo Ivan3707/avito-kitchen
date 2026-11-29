@@ -1,5 +1,5 @@
 import secrets
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 import httpx
@@ -12,11 +12,11 @@ from app.infrastructure.clients.email import EmailClient
 from app.infrastructure.clients.restaurant import RestaurantClient
 from app.infrastructure.database.session import async_session_maker, engine
 from app.infrastructure.unit_of_work import UnitOfWork
-from app.modules.auth.authentication import AuthenticationService
-from app.modules.auth.jwt import JwtTokenService
-from app.modules.auth.login import LoginService
-from app.modules.auth.registration import RegistrationService
-from app.modules.auth.sessions import SessionService
+from app.modules.auth.services.authentication import AuthenticationService
+from app.modules.auth.tokens.jwt import JwtTokenService
+from app.modules.auth.services.login import LoginService
+from app.modules.auth.services.registration import RegistrationService
+from app.modules.auth.services.sessions import SessionService
 from app.modules.cart.service import CartService
 from app.modules.catalog.service import CatalogService
 from app.modules.catalog.sync.service import SyncService
@@ -26,7 +26,7 @@ from app.modules.users.service import UserService
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     try:
         app.state.jwt_token_service = JwtTokenService.from_pem_files(
             settings.JWT_PRIVATE_KEY_PATH,

@@ -14,8 +14,8 @@ from app.core.dependencies import (
     get_registration_service,
     get_session_service,
 )
-from app.modules.auth.cookies import clear_refresh_cookie, set_refresh_cookie
-from app.modules.auth.dependencies import (
+from app.modules.auth.api.cookies import clear_refresh_cookie, set_refresh_cookie
+from app.modules.auth.api.dependencies import (
     _limit_registration,
     _limit_resend,
     _limit_verification,
@@ -26,9 +26,9 @@ from app.modules.auth.dependencies import (
     limit_refresh_ip,
     require_trusted_origin,
 )
-from app.modules.auth.login import LoginService
-from app.modules.auth.registration import RegistrationService
-from app.modules.auth.schemas import (
+from app.modules.auth.services.login import LoginService
+from app.modules.auth.services.registration import RegistrationService
+from app.modules.auth.api.schemas import (
     LoginRequest,
     LoginResponse,
     MessageResponse,
@@ -37,7 +37,7 @@ from app.modules.auth.schemas import (
     ResendVerificationRequest,
     VerifyEmailRequest,
 )
-from app.modules.auth.sessions import SessionService
+from app.modules.auth.services.sessions import SessionService
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 

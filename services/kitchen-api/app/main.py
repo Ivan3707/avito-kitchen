@@ -11,7 +11,7 @@ from app.core.errors import (
 )
 from app.core.lifespan import lifespan
 from app.infrastructure.database import models  # noqa: F401
-from app.modules.auth.cookies import clear_refresh_cookie
+from app.modules.auth.api.cookies import clear_refresh_cookie
 from app.modules.auth.errors import (
     AuthTechnicalError,
     InvalidAccessTokenError,
@@ -19,7 +19,7 @@ from app.modules.auth.errors import (
     InvalidRefreshTokenError,
     InvalidVerificationError,
 )
-from app.modules.auth.router import router as auth_router
+from app.modules.auth.api.router import router as auth_router
 from app.modules.cart.router import router as cart_router
 from app.modules.catalog.router import router as catalog_router
 from app.modules.catalog.sync.router import router as sync_router

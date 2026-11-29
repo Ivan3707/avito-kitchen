@@ -11,10 +11,10 @@ from app.modules.auth.errors import (
     InvalidRefreshTokenError,
     TokenIssuanceError,
 )
-from app.modules.auth.jwt import JwtTokenService
+from app.modules.auth.tokens.jwt import JwtTokenService
 from app.modules.auth.models.refresh_token import RefreshToken
 from app.modules.auth.models.user_session import UserSession
-from app.modules.auth.refresh_tokens import (
+from app.modules.auth.tokens.refresh_tokens import (
     generate_refresh_token,
     hash_refresh_token,
 )

@@ -3,7 +3,7 @@ import logging
 from app.infrastructure.unit_of_work import UowFactory
 from app.modules.auth.database_errors import DATABASE_ERRORS
 from app.modules.auth.errors import AuthTechnicalError, InvalidAccessTokenError
-from app.modules.auth.jwt import JwtTokenService
+from app.modules.auth.tokens.jwt import JwtTokenService
 from app.modules.auth.principal import Principal
 from app.modules.users.models.user import UserRole
 

@@ -7,7 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.core.config import settings
 from app.core.dependencies import get_authentication_service
 from app.core.errors import RateLimitExceeded
-from app.modules.auth.authentication import AuthenticationService
+from app.modules.auth.services.authentication import AuthenticationService
 from app.modules.auth.errors import InvalidAccessTokenError
 from app.modules.auth.permissions import Permission, has_permission
 from app.modules.auth.principal import Principal

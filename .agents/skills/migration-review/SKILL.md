@@ -1,43 +1,82 @@
 ---
 name: migration-review
-description: Statically review changed or relocated SQLAlchemy models, Alembic migrations and metadata registration for schema consistency, migration safety and data compatibility.
+description: Perform static verification of SQLAlchemy models, Alembic migrations and ORM metadata when implementing schema-related changes or reorganizing ORM models. No database or infrastructure execution.
 ---
 
 # Migration Review
 
-Review schema-related changes and ORM moves without executing migrations.
+## Purpose
+
+Statically verify schema-related changes and ORM model reorganizations within the assigned implementation task.
+
+This skill does not replace independent code review or runtime database verification.
 
 ## Workflow
 
-1. Establish the agreed comparison base and assigned scope. Identify changed
-   or moved SQLAlchemy models, Alembic revisions and related schema code.
-   Distinguish intended schema changes from structural refactoring.
-2. Trace affected tables, columns, indexes, constraints, foreign keys,
-   revision dependencies and application consumers.
-3. Evaluate existing-data risks: destructive operations, type conversions,
-   nullability, Python versus server defaults, uniqueness, referential
-   integrity, and whether backfill ordering is safe and complete.
-4. Assess likely locks, table rewrites, transaction behavior, deployment
-   compatibility and behavior with existing rows.
-5. For relocated or reorganized models, inspect the shared Declarative Base,
-   metadata registration, startup and Alembic model imports, `target_metadata`,
-   relationship resolution and foreign-key references. Check historical
-   migrations for imports that may have become invalid. Compare schema
-   declarations with the baseline for unintended differences.
-6. Compare upgrade operations and resulting models with the approved
-   requirements in scope (especially AR-DB and applicable business rules).
-   Treat target requirements and current implementation as distinct evidence.
-7. Review downgrade behavior when provided, including whether it is
-   intentionally lossy or cannot restore prior data.
-8. Report findings by severity with file and line evidence, impact and a
-   concrete recommendation. Distinguish confirmed defects from potential
-   risks that depend on runtime data or deployment conditions. Identify any
-   out-of-scope gaps separately.
+1. Identify affected SQLAlchemy models, Alembic revisions and related schema declarations.
 
-If no defect is found, say so and list residual risks or checks that could
-not be completed statically. Static comparison cannot prove that Alembic
-runtime discovery, migration execution or real database schema drift checks
-will succeed; list the applicable runtime verification still required.
+2. Distinguish intentional schema changes from structural refactoring. Do not introduce schema changes solely because Python code has been reorganized.
 
-Do not run migrations, import/execute application code, connect to a
-database, or modify project files. Use read-only inspection commands only.
+3. Check consistency between models and migrations:
+   - Tables and columns.
+   - Data types.
+   - Nullability.
+   - Python and server defaults.
+   - Primary and foreign keys.
+   - Unique constraints.
+   - Indexes.
+   - Relationships.
+
+4. Inspect migration safety:
+   - Potential data loss.
+   - Compatibility with existing rows.
+   - Type conversions.
+   - Backfill ordering.
+   - Referential integrity.
+   - Potential locks and table rewrites.
+   - Migration revision dependencies.
+
+5. When ORM models are moved or reorganized, inspect:
+   - Declarative Base.
+   - Metadata registration.
+   - Model discovery and imports.
+   - Alembic target_metadata.
+   - Relationship resolution.
+   - Foreign-key references.
+   - Historical migration imports.
+
+6. Compare schema changes with the assigned task and applicable project requirements.
+
+7. Check downgrade behavior when provided. Identify irreversible or lossy operations.
+
+8. Correct confirmed defects within the authorized implementation scope. Report significant risks or problems outside that scope.
+
+## Safety Restrictions
+
+Unless explicitly authorized by the developer:
+
+- Do not connect to a database.
+- Do not execute migrations.
+- Do not start Docker containers or external services.
+- Do not execute application code for database verification.
+- Do not generate migrations through commands requiring database access.
+- Do not perform destructive operations.
+
+Use static inspection and permitted local checks only.
+
+## Reporting
+
+Include significant findings and limitations in the standard task completion report.
+
+Report:
+
+- Confirmed schema inconsistencies.
+- Potential migration risks.
+- Unverified database behavior.
+- Required runtime verification.
+
+Do not generate a separate lengthy review report.
+
+Static verification does not prove that migrations will execute successfully against a real database.
+
+Runtime verification is performed by the developer together with Code Reviewer.

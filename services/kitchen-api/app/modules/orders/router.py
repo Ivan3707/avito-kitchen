@@ -3,10 +3,10 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 
 from app.core.dependencies import get_order_service
-from app.modules.auth.dependencies import require_permission
+from app.modules.auth.api.dependencies import require_permission
 from app.modules.auth.permissions import Permission
 from app.modules.auth.principal import Principal
-from app.modules.auth.protected_responses import (
+from app.modules.auth.api.protected_responses import (
     NOT_FOUND_RESPONSE,
     PROTECTED_RESPONSES,
 )

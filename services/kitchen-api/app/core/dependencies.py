@@ -1,10 +1,10 @@
 from fastapi import Request
 
-from app.modules.auth.authentication import AuthenticationService
-from app.modules.auth.jwt import JwtTokenService
-from app.modules.auth.login import LoginService
-from app.modules.auth.registration import RegistrationService
-from app.modules.auth.sessions import SessionService
+from app.modules.auth.services.authentication import AuthenticationService
+from app.modules.auth.tokens.jwt import JwtTokenService
+from app.modules.auth.services.login import LoginService
+from app.modules.auth.services.registration import RegistrationService
+from app.modules.auth.services.sessions import SessionService
 from app.modules.cart.service import CartService
 from app.modules.catalog.service import CatalogService
 from app.modules.catalog.sync.service import SyncService
