@@ -11,7 +11,7 @@ from app.modules.auth.errors import (
     InvalidAccessTokenError,
     JwtKeyConfigurationError,
 )
-from app.modules.auth.jwt import JwtTokenService
+from app.modules.auth.tokens.jwt import JwtTokenService
 from app.modules.users.models.user import UserRole
 
 pytestmark = pytest.mark.unit

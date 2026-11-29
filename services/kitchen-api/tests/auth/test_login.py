@@ -15,8 +15,8 @@ from app.modules.auth.errors import (
     InvalidCredentialsError,
     TokenIssuanceError,
 )
-from app.modules.auth.login import LoginService
-from app.modules.auth.refresh_tokens import (
+from app.modules.auth.services.login import LoginService
+from app.modules.auth.tokens.refresh_tokens import (
     generate_refresh_token,
     hash_refresh_token,
 )

@@ -14,7 +14,7 @@ from app.modules.auth.errors import (
     TokenIssuanceError,
 )
 from app.modules.auth.repositories.refresh_token import RefreshTokenIdentity
-from app.modules.auth.sessions import SessionService
+from app.modules.auth.services.sessions import SessionService
 from app.modules.users.models.user import UserRole
 
 pytestmark = [pytest.mark.unit, pytest.mark.asyncio]

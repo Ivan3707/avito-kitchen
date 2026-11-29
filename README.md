@@ -423,9 +423,6 @@ uv run ruff format --check .
 | [REQUIREMENTS](docs/product/REQUIREMENTS.md) | Согласованные бизнес-правила и инварианты |
 | [BACKLOG](docs/product/BACKLOG.md) | Открытые задачи, технический долг и идеи |
 | [AGENTS](AGENTS.md) | Правила работы Codex |
-| [C4 Architecture](docs/architecture/architecture-c4.puml) | Архитектурная диаграмма |
-| [Customer Journey](docs/cjm/user-cjm.puml) | Пользовательский сценарий |
-| [Restaurant Journey](docs/cjm/restaurant-cjm.puml) | Сценарий ресторана |
 | [ER Diagram](docs/database/er-diagram.puml) | Модель данных |
 | [OpenAPI](contracts/openapi/kitchen-api.yaml) | Статическое описание HTTP API |
 
